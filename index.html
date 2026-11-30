@@ -718,6 +718,11 @@
                                 <i data-lucide="clock" class="w-3.5 h-3.5 text-blue-600"></i>
                                 Inicio de creación: <strong id="display-fecha-inicio-creacion" class="text-slate-700"></strong>
                             </p>
+<div id="nota-auditoria-edicion" class="hidden mt-2 inline-flex flex-wrap items-center gap-1.5 bg-slate-100/90 border border-slate-200/80 text-slate-600 px-2.5 py-1 rounded-lg text-[11px]">
+                                <i data-lucide="history" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
+                                <span class="font-semibold text-slate-700">Actividad externa:</span>
+                                <span id="nota-auditoria-edicion-lista" class="text-slate-600"></span>
+                            </div>
                         </div>
                         <div class="flex items-center gap-3">
                             <span id="badge-estado-form" class="bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full">Iniciada</span>
@@ -973,6 +978,13 @@
                     <span id="modal-estado-badge" class="text-xs font-bold px-3 py-1 rounded-full"></span>
                 </div>
                 <div id="modal-contenido" class="space-y-4 text-sm"></div>
+<div id="nota-auditoria-popup" class="hidden bg-slate-50 border border-slate-200/90 text-slate-600 px-3 py-2 rounded-xl text-[11px] flex items-start gap-2">
+                    <i data-lucide="history" class="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5"></i>
+                    <div class="leading-relaxed">
+                        <span class="font-semibold text-slate-700 block">Historial de acceso/edición por otros usuarios:</span>
+                        <span id="nota-auditoria-popup-lista" class="text-slate-600"></span>
+                    </div>
+                </div>
             </div>
 
             <div id="box-enviar-correo-ficha" class="hidden mt-4 bg-blue-50/80 border border-blue-200 p-4 rounded-xl space-y-2.5">
@@ -3912,6 +3924,233 @@
                 if (Date.now() - ultimoGuardadoTimestamp >= INTERVALO_AUTOGUARDADO_MS) {
                     ejecutarAutoguardadoSilencioso();
                 }
+            }
+        });
+// =========================================================================
+        // AUDITORÍA DE ACCESOS, PERMANENCIA Y CAMBIOS DE USUARIOS EXTERNOS AL CREADOR
+        // =========================================================================
+        let sesionAuditoriaEvalActiva = null;
+
+        function iniciarRastreoAuditoriaEvaluacion(evalObj, tipoVista) {
+            finalizarRastreoAuditoriaEvaluacion();
+            if (!evalObj || !perfilActual) return;
+
+            const esUsuarioDistintoAlCreador = Boolean(evalObj.qa_id && evalObj.qa_id !== perfilActual.id);
+
+            sesionAuditoriaEvalActiva = {
+                evaluacion_id: evalObj.id,
+                numero_evaluacion: evalObj.numero_evaluacion,
+                creador_id: evalObj.qa_id || null,
+                esExterno: esUsuarioDistintoAlCreador,
+                tipo_vista: tipoVista,
+                inicioMs: Date.now(),
+                huboModificacionSinGuardar: false,
+                accionesGuardado: []
+            };
+
+            cargarYMostrarEtiquetaAuditoria(
+                evalObj.id,
+                tipoVista === 'edicion' ? 'nota-auditoria-edicion' : 'nota-auditoria-popup',
+                tipoVista === 'edicion' ? 'nota-auditoria-edicion-lista' : 'nota-auditoria-popup-lista'
+            );
+        }
+
+        function registrarEventoEnSesionAuditoria(tipoEvento) {
+            if (!sesionAuditoriaEvalActiva) return;
+
+            if (tipoEvento === 'modificacion') {
+                sesionAuditoriaEvalActiva.huboModificacionSinGuardar = true;
+            } else if (tipoEvento === 'guardado_manual') {
+                sesionAuditoriaEvalActiva.huboModificacionSinGuardar = false;
+                if (!sesionAuditoriaEvalActiva.accionesGuardado.includes('Guardado manual')) {
+                    sesionAuditoriaEvalActiva.accionesGuardado.push('Guardado manual');
+                }
+            } else if (tipoEvento === 'autoguardado') {
+                sesionAuditoriaEvalActiva.huboModificacionSinGuardar = false;
+                if (!sesionAuditoriaEvalActiva.accionesGuardado.includes('Autoguardado')) {
+                    sesionAuditoriaEvalActiva.accionesGuardado.push('Autoguardado');
+                }
+            }
+        }
+
+        async function finalizarRastreoAuditoriaEvaluacion() {
+            if (!sesionAuditoriaEvalActiva || !perfilActual) return;
+
+            const sesion = { ...sesionAuditoriaEvalActiva };
+            sesionAuditoriaEvalActiva = null;
+
+            if (!sesion.esExterno) return;
+
+            const finMs = Date.now();
+            const permanenciaSeg = Math.max(1, Math.round((finMs - sesion.inicioMs) / 1000));
+
+            let accionFinal = 'Solo visualización';
+            if (sesion.accionesGuardado.length > 0 && sesion.huboModificacionSinGuardar) {
+                accionFinal = `${sesion.accionesGuardado.join(' + ')} y modificación sin guardar`;
+            } else if (sesion.accionesGuardado.length > 0) {
+                accionFinal = sesion.accionesGuardado.join(' + ');
+            } else if (sesion.huboModificacionSinGuardar) {
+                accionFinal = 'Modificación sin guardar';
+            }
+
+            const payload = {
+                evaluacion_id: sesion.evaluacion_id,
+                numero_evaluacion: sesion.numero_evaluacion,
+                creador_id: sesion.creador_id,
+                usuario_id: perfilActual.id,
+                nombre_usuario: perfilActual.nombre_completo,
+                codigo_empleado: perfilActual.codigo_empleado || null,
+                rol_usuario: perfilActual.rol || null,
+                tipo_vista: sesion.tipo_vista,
+                accion_realizada: accionFinal,
+                fecha_ingreso: new Date(sesion.inicioMs).toISOString(),
+                fecha_salida: new Date(finMs).toISOString(),
+                tiempo_permanencia_seg: permanenciaSeg
+            };
+
+            try {
+                await sb.from('auditoria_accesos_evaluaciones').insert([payload]);
+            } catch (e) {
+                console.error('Error registrando auditoría de acceso:', e);
+            }
+        }
+
+        async function cargarYMostrarEtiquetaAuditoria(evaluacionId, contenedorId, textoId) {
+            const contenedor = document.getElementById(contenedorId);
+            const spanTexto = document.getElementById(textoId);
+            if (!contenedor || !spanTexto || !evaluacionId) return;
+
+            contenedor.classList.add('hidden');
+            spanTexto.textContent = '';
+
+            const { data: logs, error } = await sb
+                .from('auditoria_accesos_evaluaciones')
+                .select('usuario_id, nombre_usuario, rol_usuario, accion_realizada, tiempo_permanencia_seg, fecha_ingreso')
+                .eq('evaluacion_id', evaluacionId)
+                .order('fecha_ingreso', { ascending: false });
+
+            if (error || !logs || logs.length === 0) return;
+
+            const resumenPorUsuario = new Map();
+            logs.forEach(reg => {
+                if (!resumenPorUsuario.has(reg.usuario_id)) {
+                    resumenPorUsuario.set(reg.usuario_id, {
+                        nombre: reg.nombre_usuario,
+                        rol: reg.rol_usuario,
+                        ultimaAccion: reg.accion_realizada,
+                        tiempoTotalSeg: 0
+                    });
+                }
+                const item = resumenPorUsuario.get(reg.usuario_id);
+                item.tiempoTotalSeg += Number(reg.tiempo_permanencia_seg || 0);
+            });
+
+            const partesTexto = Array.from(resumenPorUsuario.values()).map(u => {
+                const duracionFmt = formatearSegundos(u.tiempoTotalSeg);
+                return `${u.nombre} (${u.rol || 'Usuario'}) · ${u.ultimaAccion} · ${duracionFmt}`;
+            });
+
+            spanTexto.textContent = partesTexto.join('  |  ');
+            contenedor.classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        const _origAbrirEvaluacionExistente = abrirEvaluacionExistente;
+        abrirEvaluacionExistente = function(evalObj) {
+            _origAbrirEvaluacionExistente(evalObj);
+            iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
+        };
+
+        const _origVolverAlHubCategorias = volverAlHubCategorias;
+        volverAlHubCategorias = function(reiniciarTimer = true) {
+            finalizarRastreoAuditoriaEvaluacion();
+            _origVolverAlHubCategorias(reiniciarTimer);
+        };
+
+        const _origMostrarTab = mostrarTab;
+        mostrarTab = function(tabId, forzarReinicioCero = false) {
+            if (tabId !== 'tab-nueva-eval') {
+                finalizarRastreoAuditoriaEvaluacion();
+            }
+            _origMostrarTab(tabId, forzarReinicioCero);
+        };
+
+        const _origAbrirPopUpSoloLectura = abrirPopUpSoloLectura;
+        abrirPopUpSoloLectura = function(ev) {
+            _origAbrirPopUpSoloLectura(ev);
+            iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
+        };
+
+        const _origCerrarModal = cerrarModal;
+        cerrarModal = function() {
+            finalizarRastreoAuditoriaEvaluacion();
+            _origCerrarModal();
+        };
+
+        const _origMarcarCambioEnFormulario = marcarCambioEnFormulario;
+        marcarCambioEnFormulario = function() {
+            _origMarcarCambioEnFormulario();
+            registrarEventoEnSesionAuditoria('modificacion');
+        };
+
+        const _origProcesarGuardadoEvaluacion = procesarGuardadoEvaluacion;
+        procesarGuardadoEvaluacion = async function(estadoDestino) {
+            registrarEventoEnSesionAuditoria('guardado_manual');
+            await _origProcesarGuardadoEvaluacion(estadoDestino);
+            const evalId = document.getElementById('eval-id-registro')?.value;
+            if (evalId && esPantallaDeEdicionActiva()) {
+                await finalizarRastreoAuditoriaEvaluacion();
+                const evActual = evaluacionesCache.find(e => e.id === evalId);
+                if (evActual) iniciarRastreoAuditoriaEvaluacion(evActual, 'edicion');
+            }
+        };
+
+        const _origEjecutarAutoguardadoSilencioso = ejecutarAutoguardadoSilencioso;
+        ejecutarAutoguardadoSilencioso = async function() {
+            await _origEjecutarAutoguardadoSilencioso();
+            if (!hayCambiosSinGuardar) {
+                registrarEventoEnSesionAuditoria('autoguardado');
+            }
+        };
+
+        window.addEventListener('beforeunload', () => {
+            if (sesionAuditoriaEvalActiva && sesionAuditoriaEvalActiva.esExterno && perfilActual) {
+                const finMs = Date.now();
+                const permanenciaSeg = Math.max(1, Math.round((finMs - sesionAuditoriaEvalActiva.inicioMs) / 1000));
+                let accionFinal = 'Solo visualización';
+                if (sesionAuditoriaEvalActiva.accionesGuardado.length > 0 && sesionAuditoriaEvalActiva.huboModificacionSinGuardar) {
+                    accionFinal = `${sesionAuditoriaEvalActiva.accionesGuardado.join(' + ')} y modificación sin guardar`;
+                } else if (sesionAuditoriaEvalActiva.accionesGuardado.length > 0) {
+                    accionFinal = sesionAuditoriaEvalActiva.accionesGuardado.join(' + ');
+                } else if (sesionAuditoriaEvalActiva.huboModificacionSinGuardar) {
+                    accionFinal = 'Modificación sin guardar';
+                }
+
+                const payload = {
+                    evaluacion_id: sesionAuditoriaEvalActiva.evaluacion_id,
+                    numero_evaluacion: sesionAuditoriaEvalActiva.numero_evaluacion,
+                    creador_id: sesionAuditoriaEvalActiva.creador_id,
+                    usuario_id: perfilActual.id,
+                    nombre_usuario: perfilActual.nombre_completo,
+                    codigo_empleado: perfilActual.codigo_empleado || null,
+                    rol_usuario: perfilActual.rol || null,
+                    tipo_vista: sesionAuditoriaEvalActiva.tipo_vista,
+                    accion_realizada: accionFinal,
+                    fecha_ingreso: new Date(sesionAuditoriaEvalActiva.inicioMs).toISOString(),
+                    fecha_salida: new Date(finMs).toISOString(),
+                    tiempo_permanencia_seg: permanenciaSeg
+                };
+
+                fetch(`${SUPABASE_URL}/rest/v1/auditoria_accesos_evaluaciones`, {
+                    method: 'POST',
+                    keepalive: true,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'apikey': SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                    },
+                    body: JSON.stringify(payload)
+                }).catch(() => {});
             }
         });
 </script>
