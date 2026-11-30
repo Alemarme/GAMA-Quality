@@ -2871,6 +2871,7 @@
 
             renderizarRubrica(evalObj.selecciones_criterios || []);
             iniciarOContinuarCronometro('tab-nueva-eval', `Editando Eval #${evalObj.numero_evaluacion}`);
+iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
             window.scrollTo(0, 0);
 
             hayCambiosSinGuardar = false;
@@ -2879,6 +2880,7 @@
         }
 
         function volverAlHubCategorias(reiniciarTimer = true) {
+finalizarRastreoAuditoriaEvaluacion(false);
             detenerMonitorAutoguardado();
             document.getElementById('contenedor-form-eval').classList.add('hidden');
             document.getElementById('hub-categorias-eval').classList.remove('hidden');
@@ -3020,6 +3022,8 @@
                 feedback_texto: feedbackGeneral || null
             };
 
+registrarEventoEnSesionAuditoria('guardado_manual');
+await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
             const { data: evalGuardada, error } = await sb.from('evaluaciones')
                 .update(registroEval)
                 .eq('id', evalId)
@@ -3175,6 +3179,7 @@
             `;
 
             document.getElementById('modal-detalle').classList.remove('hidden');
+iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
             if (window.lucide) lucide.createIcons();
         }
 
@@ -3235,6 +3240,7 @@
         }
 
         function cerrarModal() {
+finalizarRastreoAuditoriaEvaluacion(false);
             document.getElementById('modal-detalle').classList.add('hidden');
         }
 
@@ -3753,6 +3759,7 @@
         }
 
         function marcarCambioEnFormulario() {
+registrarEventoEnSesionAuditoria('modificacion');
             if (!esPantallaDeEdicionActiva()) return;
             hayCambiosSinGuardar = true;
             guardarRespaldoLocalTemporal();
@@ -3887,6 +3894,8 @@
                 hayCambiosSinGuardar = false;
                 ultimoGuardadoTimestamp = Date.now();
                 localStorage.removeItem(`gama_backup_eval_${evalId}`);
+registrarEventoEnSesionAuditoria('autoguardado');
+await finalizarRastreoAuditoriaEvaluacion(true);
 
                 const idxCache = evaluacionesCache.findIndex(e => e.id === evalId);
                 if (idxCache !== -1 && evalActualizada) {
@@ -3927,27 +3936,36 @@
             }
         });
 // =========================================================================
-        // AUDITORÍA DE ACCESOS, PERMANENCIA Y CAMBIOS DE USUARIOS EXTERNOS AL CREADOR
+// =========================================================================
+        // AUDITORÍA DE ACCESOS, PERMANENCIA Y CAMBIOS (VERSIÓN DIRECTA Y SEGURA)
         // =========================================================================
         let sesionAuditoriaEvalActiva = null;
 
         function iniciarRastreoAuditoriaEvaluacion(evalObj, tipoVista) {
-            finalizarRastreoAuditoriaEvaluacion();
             if (!evalObj || !perfilActual) return;
 
-            const esUsuarioDistintoAlCreador = Boolean(evalObj.qa_id && evalObj.qa_id !== perfilActual.id);
+            // Si ya hay una sesión activa para otra evaluación, cerrarla primero
+            if (sesionAuditoriaEvalActiva && sesionAuditoriaEvalActiva.evaluacion_id !== evalObj.id) {
+                finalizarRastreoAuditoriaEvaluacion();
+            }
+
+            // Verificar si el usuario actual es distinto al creador original (qa_id)
+            const creadorId = evalObj.qa_id ? String(evalObj.qa_id).trim() : '';
+            const actualId = perfilActual.id ? String(perfilActual.id).trim() : '';
+            const esUsuarioDistinto = Boolean(creadorId && actualId && creadorId !== actualId);
 
             sesionAuditoriaEvalActiva = {
                 evaluacion_id: evalObj.id,
                 numero_evaluacion: evalObj.numero_evaluacion,
-                creador_id: evalObj.qa_id || null,
-                esExterno: esUsuarioDistintoAlCreador,
+                creador_id: creadorId || null,
+                esExterno: esUsuarioDistinto,
                 tipo_vista: tipoVista,
                 inicioMs: Date.now(),
                 huboModificacionSinGuardar: false,
                 accionesGuardado: []
             };
 
+            // Siempre consultar y mostrar la etiqueta si existen registros previos de terceros
             cargarYMostrarEtiquetaAuditoria(
                 evalObj.id,
                 tipoVista === 'edicion' ? 'nota-auditoria-edicion' : 'nota-auditoria-popup',
@@ -3973,11 +3991,18 @@
             }
         }
 
-        async function finalizarRastreoAuditoriaEvaluacion() {
+        async function finalizarRastreoAuditoriaEvaluacion(mantenerSesionAbierta = false) {
             if (!sesionAuditoriaEvalActiva || !perfilActual) return;
 
             const sesion = { ...sesionAuditoriaEvalActiva };
-            sesionAuditoriaEvalActiva = null;
+            if (!mantenerSesionAbierta) {
+                sesionAuditoriaEvalActiva = null;
+            } else {
+                // Reiniciar contador de tiempo para el siguiente tramo si sigue editando
+                sesionAuditoriaEvalActiva.inicioMs = Date.now();
+                sesionAuditoriaEvalActiva.accionesGuardado = [];
+                sesionAuditoriaEvalActiva.huboModificacionSinGuardar = false;
+            }
 
             if (!sesion.esExterno) return;
 
@@ -4008,10 +4033,9 @@
                 tiempo_permanencia_seg: permanenciaSeg
             };
 
-            try {
-                await sb.from('auditoria_accesos_evaluaciones').insert([payload]);
-            } catch (e) {
-                console.error('Error registrando auditoría de acceso:', e);
+            const { error } = await sb.from('auditoria_accesos_evaluaciones').insert([payload]);
+            if (error) {
+                console.error('Error guardando auditoría en Supabase:', error.message);
             }
         }
 
@@ -4029,7 +4053,11 @@
                 .eq('evaluacion_id', evaluacionId)
                 .order('fecha_ingreso', { ascending: false });
 
-            if (error || !logs || logs.length === 0) return;
+            if (error) {
+                console.error('Error leyendo auditoría:', error.message);
+                return;
+            }
+            if (!logs || logs.length === 0) return;
 
             const resumenPorUsuario = new Map();
             logs.forEach(reg => {
@@ -4054,105 +4082,6 @@
             contenedor.classList.remove('hidden');
             if (window.lucide) lucide.createIcons();
         }
-
-        const _origAbrirEvaluacionExistente = abrirEvaluacionExistente;
-        abrirEvaluacionExistente = function(evalObj) {
-            _origAbrirEvaluacionExistente(evalObj);
-            iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
-        };
-
-        const _origVolverAlHubCategorias = volverAlHubCategorias;
-        volverAlHubCategorias = function(reiniciarTimer = true) {
-            finalizarRastreoAuditoriaEvaluacion();
-            _origVolverAlHubCategorias(reiniciarTimer);
-        };
-
-        const _origMostrarTab = mostrarTab;
-        mostrarTab = function(tabId, forzarReinicioCero = false) {
-            if (tabId !== 'tab-nueva-eval') {
-                finalizarRastreoAuditoriaEvaluacion();
-            }
-            _origMostrarTab(tabId, forzarReinicioCero);
-        };
-
-        const _origAbrirPopUpSoloLectura = abrirPopUpSoloLectura;
-        abrirPopUpSoloLectura = function(ev) {
-            _origAbrirPopUpSoloLectura(ev);
-            iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
-        };
-
-        const _origCerrarModal = cerrarModal;
-        cerrarModal = function() {
-            finalizarRastreoAuditoriaEvaluacion();
-            _origCerrarModal();
-        };
-
-        const _origMarcarCambioEnFormulario = marcarCambioEnFormulario;
-        marcarCambioEnFormulario = function() {
-            _origMarcarCambioEnFormulario();
-            registrarEventoEnSesionAuditoria('modificacion');
-        };
-
-        const _origProcesarGuardadoEvaluacion = procesarGuardadoEvaluacion;
-        procesarGuardadoEvaluacion = async function(estadoDestino) {
-            registrarEventoEnSesionAuditoria('guardado_manual');
-            await _origProcesarGuardadoEvaluacion(estadoDestino);
-            const evalId = document.getElementById('eval-id-registro')?.value;
-            if (evalId && esPantallaDeEdicionActiva()) {
-                await finalizarRastreoAuditoriaEvaluacion();
-                const evActual = evaluacionesCache.find(e => e.id === evalId);
-                if (evActual) iniciarRastreoAuditoriaEvaluacion(evActual, 'edicion');
-            }
-        };
-
-        const _origEjecutarAutoguardadoSilencioso = ejecutarAutoguardadoSilencioso;
-        ejecutarAutoguardadoSilencioso = async function() {
-            await _origEjecutarAutoguardadoSilencioso();
-            if (!hayCambiosSinGuardar) {
-                registrarEventoEnSesionAuditoria('autoguardado');
-            }
-        };
-
-        window.addEventListener('beforeunload', () => {
-            if (sesionAuditoriaEvalActiva && sesionAuditoriaEvalActiva.esExterno && perfilActual) {
-                const finMs = Date.now();
-                const permanenciaSeg = Math.max(1, Math.round((finMs - sesionAuditoriaEvalActiva.inicioMs) / 1000));
-                let accionFinal = 'Solo visualización';
-                if (sesionAuditoriaEvalActiva.accionesGuardado.length > 0 && sesionAuditoriaEvalActiva.huboModificacionSinGuardar) {
-                    accionFinal = `${sesionAuditoriaEvalActiva.accionesGuardado.join(' + ')} y modificación sin guardar`;
-                } else if (sesionAuditoriaEvalActiva.accionesGuardado.length > 0) {
-                    accionFinal = sesionAuditoriaEvalActiva.accionesGuardado.join(' + ');
-                } else if (sesionAuditoriaEvalActiva.huboModificacionSinGuardar) {
-                    accionFinal = 'Modificación sin guardar';
-                }
-
-                const payload = {
-                    evaluacion_id: sesionAuditoriaEvalActiva.evaluacion_id,
-                    numero_evaluacion: sesionAuditoriaEvalActiva.numero_evaluacion,
-                    creador_id: sesionAuditoriaEvalActiva.creador_id,
-                    usuario_id: perfilActual.id,
-                    nombre_usuario: perfilActual.nombre_completo,
-                    codigo_empleado: perfilActual.codigo_empleado || null,
-                    rol_usuario: perfilActual.rol || null,
-                    tipo_vista: sesionAuditoriaEvalActiva.tipo_vista,
-                    accion_realizada: accionFinal,
-                    fecha_ingreso: new Date(sesionAuditoriaEvalActiva.inicioMs).toISOString(),
-                    fecha_salida: new Date(finMs).toISOString(),
-                    tiempo_permanencia_seg: permanenciaSeg
-                };
-
-                fetch(`${SUPABASE_URL}/rest/v1/auditoria_accesos_evaluaciones`, {
-                    method: 'POST',
-                    keepalive: true,
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'apikey': SUPABASE_ANON_KEY,
-                        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
-                    },
-                    body: JSON.stringify(payload)
-                }).catch(() => {});
-            }
-        });
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
