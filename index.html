@@ -2301,6 +2301,9 @@
         }
 
         function mostrarTab(tabId, forzarReinicioCero = false) {
+            if (tabId !== 'tab-nueva-eval') {
+                detenerMonitorAutoguardado();
+            }
             tabActualId = tabId;
             ['tab-mis-metricas', 'tab-calibracion', 'tab-ver-evaluaciones', 'tab-nueva-eval', 'tab-admin', 'tab-tiempos'].forEach(id => {
                 document.getElementById(id).classList.add('hidden');
@@ -2857,9 +2860,14 @@
             renderizarRubrica(evalObj.selecciones_criterios || []);
             iniciarOContinuarCronometro('tab-nueva-eval', `Editando Eval #${evalObj.numero_evaluacion}`);
             window.scrollTo(0, 0);
+
+            hayCambiosSinGuardar = false;
+            ultimoCambioTimestamp = Date.now();
+            iniciarMonitorAutoguardado();
         }
 
         function volverAlHubCategorias(reiniciarTimer = true) {
+            detenerMonitorAutoguardado();
             document.getElementById('contenedor-form-eval').classList.add('hidden');
             document.getElementById('hub-categorias-eval').classList.remove('hidden');
             actualizarPanelConteoNuevaEvaluacion();
@@ -2932,7 +2940,7 @@
             return { ponderado, hayAutoFail, final };
         }
 
-        async function procesarGuardadoEvaluacion(estadoDestino) {
+ async function procesarGuardadoEvaluacion(estadoDestino) {
             const rosterCod = document.getElementById('eval-agente').value || null;
             const agRosterObj = ROSTER_DATA_PRUEBA.find(x => x.codigo === rosterCod);
 
@@ -3014,12 +3022,16 @@
                 return;
             }
 
+            detenerMonitorAutoguardado();
+            localStorage.removeItem(`gama_backup_eval_${evalId}`);
+
             if (estadoDestino === 'borrador') {
                 const badgeEstado = document.getElementById('badge-estado-form');
                 badgeEstado.textContent = 'Guardada (Borrador)';
                 badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
                 alert(`Evaluación #${evalGuardada.numero_evaluacion} guardada en Borradores.`);
                 await cargarEvaluaciones();
+                iniciarMonitorAutoguardado();
             } else {
                 exportarEvaluacionExterna(evalGuardada, selecciones, agRosterObj);
                 alert(`¡Guardado Final completado! Evaluación #${evalGuardada.numero_evaluacion} (${evalGuardada.calificacion_final}%).`);
@@ -3686,31 +3698,41 @@
             mostrarVista('landing-view');
         }
 
+        // // =========================================================================
+        // SISTEMA DE AUTOGUARDADO CADA 5 MINUTOS (CORREGIDO Y RESILIENTE)
         // =========================================================================
-        // SISTEMA DE AUTOGUARDADO SILENCIOSO CADA 5 MINUTOS (SOLO EN CREAR/EDITAR)
-        // =========================================================================
-        let intervaloAutoguardado5Min = null;
+        let intervaloVerificacionAutoguardado = null;
         let hayCambiosSinGuardar = false;
+        let ultimoCambioTimestamp = 0;
         let autoguardadoEnCurso = false;
+        const INTERVALO_AUTOGUARDADO_MS = 5 * 60 * 1000; // 5 minutos exactos
 
-        function mostrarAvisoDiscretoAutoguardado(mensaje) {
+        function mostrarAvisoDiscretoAutoguardado(mensaje, esError = false) {
             const toast = document.getElementById('toast-autoguardado');
             const texto = document.getElementById('toast-autoguardado-texto');
+            const punto = toast?.querySelector('span:first-child');
             if (!toast || !texto) return;
 
             texto.textContent = mensaje;
+            if (punto) {
+                punto.className = esError
+                    ? 'w-2 h-2 rounded-full bg-amber-400 animate-ping'
+                    : 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+            }
             toast.classList.remove('hidden');
 
             clearTimeout(toast._hideTimer);
             toast._hideTimer = setTimeout(() => {
                 toast.classList.add('hidden');
-            }, 3500);
+            }, 4000);
         }
 
         function esPantallaDeEdicionActiva() {
             const tabNuevaEval = document.getElementById('tab-nueva-eval');
             const contFormEval = document.getElementById('contenedor-form-eval');
+            const evalId = document.getElementById('eval-id-registro')?.value;
             return Boolean(
+                evalId &&
                 tabNuevaEval &&
                 !tabNuevaEval.classList.contains('hidden') &&
                 contFormEval &&
@@ -3718,28 +3740,112 @@
             );
         }
 
-        function detenerRelojAutoguardado() {
-            if (intervaloAutoguardado5Min) {
-                clearInterval(intervaloAutoguardado5Min);
-                intervaloAutoguardado5Min = null;
+        function marcarCambioEnFormulario() {
+            if (!esPantallaDeEdicionActiva()) return;
+            if (!hayCambiosSinGuardar) {
+                ultimoCambioTimestamp = Date.now();
             }
-            hayCambiosSinGuardar = false;
+            hayCambiosSinGuardar = true;
+            guardarRespaldoLocalTemporal();
+            iniciarMonitorAutoguardado();
         }
 
-        function iniciarRelojAutoguardado() {
-            detenerRelojAutoguardado();
-            const CINCO_MINUTOS_MS = 5 * 60 * 1000;
+        function detenerMonitorAutoguardado() {
+            if (intervaloVerificacionAutoguardado) {
+                clearInterval(intervaloVerificacionAutoguardado);
+                intervaloVerificacionAutoguardado = null;
+            }
+            hayCambiosSinGuardar = false;
+            ultimoCambioTimestamp = 0;
+        }
 
-            intervaloAutoguardado5Min = setInterval(async () => {
+        function iniciarMonitorAutoguardado() {
+            if (intervaloVerificacionAutoguardado) return;
+
+            // Verifica cada 15 segundos si ya transcurrieron 5 minutos reales
+            intervaloVerificacionAutoguardado = setInterval(async () => {
                 if (!esPantallaDeEdicionActiva()) {
-                    detenerRelojAutoguardado();
+                    detenerMonitorAutoguardado();
                     return;
                 }
 
                 if (!hayCambiosSinGuardar || autoguardadoEnCurso) return;
 
-                await ejecutarAutoguardadoSilencioso();
-            }, CINCO_MINUTOS_MS);
+                const tiempoTranscurrido = Date.now() - ultimoCambioTimestamp;
+                if (tiempoTranscurrido >= INTERVALO_AUTOGUARDADO_MS) {
+                    await ejecutarAutoguardadoSilencioso();
+                }
+            }, 15000);
+        }
+
+        function recolectarDatosActualesFormulario() {
+            const rosterCod = document.getElementById('eval-agente')?.value || null;
+            const agRosterObj = ROSTER_DATA_PRUEBA.find(x => x.codigo === rosterCod);
+
+            const rawSkillId = document.getElementById('eval-skill')?.value || null;
+            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+            const skillId = (rawSkillId && uuidRegex.test(rawSkillId)) ? rawSkillId : null;
+            const formId = document.getElementById('eval-form-select')?.value || null;
+            const idAudio = document.getElementById('eval-id-audio')?.value.trim() || null;
+            const fechaInteraccionVal = document.getElementById('eval-fecha-interaccion')?.value;
+            const feedbackGeneral = document.getElementById('eval-feedback')?.value.trim();
+
+            const calc = recalcularPuntaje();
+            const selecciones = [];
+            let defectos = 0;
+            const comentariosEls = document.querySelectorAll('.criterio-comentario');
+
+            document.querySelectorAll('.criterio-select').forEach((sel, i) => {
+                const item = criterioActualItems[sel.dataset.idx];
+                if (!item) return;
+                const comentario = comentariosEls[i] ? comentariosEls[i].value : '';
+                if (sel.value === 'no_cumple') defectos++;
+                selecciones.push({
+                    id: item.id,
+                    descripcion: item.descripcion,
+                    resultado: sel.value,
+                    tipo: item.tipo,
+                    peso: item.peso,
+                    comentario: comentario
+                });
+            });
+
+            const rosterMetaStr = agRosterObj
+                ? `ROSTER:${agRosterObj.codigo} | ${agRosterObj.nombre} | Sup: ${agRosterObj.supervisor} | Site: ${agRosterObj.site}`
+                : null;
+
+            const badgeEstado = document.getElementById('badge-estado-form');
+            const estadoActual = (badgeEstado && badgeEstado.textContent.includes('Final')) ? 'finalizada' : 'borrador';
+
+            return {
+                skill_id: skillId,
+                formulario_id: formId,
+                es_calibracion: document.getElementById('eval-es-calibracion')?.checked || false,
+                estado: estadoActual,
+                fecha_interaccion: fechaInteraccionVal ? new Date(fechaInteraccionVal).toISOString() : null,
+                id_interaccion_audio: idAudio,
+                evidencia_url_o_texto: rosterMetaStr,
+                selecciones_criterios: selecciones,
+                puntaje_ponderado: calc.ponderado,
+                falla_critica: calc.hayAutoFail,
+                calificacion_final: calc.final,
+                defectos_contados: defectos,
+                oportunidades_defecto: criterioActualItems.length,
+                hallazgo_causa_raiz: document.getElementById('eval-causa-raiz')?.value || null,
+                feedback_texto: feedbackGeneral || null
+            };
+        }
+
+        function guardarRespaldoLocalTemporal() {
+            const evalId = document.getElementById('eval-id-registro')?.value;
+            if (!evalId) return;
+            try {
+                const datos = recolectarDatosActualesFormulario();
+                localStorage.setItem(`gama_backup_eval_${evalId}`, JSON.stringify({
+                    timestamp: Date.now(),
+                    datos
+                }));
+            } catch (e) {}
         }
 
         async function ejecutarAutoguardadoSilencioso() {
@@ -3748,125 +3854,53 @@
 
             autoguardadoEnCurso = true;
             try {
-                const rosterCod = document.getElementById('eval-agente')?.value || null;
-                const agRosterObj = ROSTER_DATA_PRUEBA.find(x => x.codigo === rosterCod);
+                const registroSilencioso = recolectarDatosActualesFormulario();
 
-                const rawSkillId = document.getElementById('eval-skill')?.value || null;
-                const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-                const skillId = (rawSkillId && uuidRegex.test(rawSkillId)) ? rawSkillId : null;
-                const formId = document.getElementById('eval-form-select')?.value || null;
-                const idAudio = document.getElementById('eval-id-audio')?.value.trim() || null;
-                const fechaInteraccionVal = document.getElementById('eval-fecha-interaccion')?.value;
-                const feedbackGeneral = document.getElementById('eval-feedback')?.value.trim();
+                const { data: evalActualizada, error } = await sb.from('evaluaciones')
+                    .update(registroSilencioso)
+                    .eq('id', evalId)
+                    .select()
+                    .single();
 
-                const calc = recalcularPuntaje();
-                const selecciones = [];
-                let defectos = 0;
-                const comentariosEls = document.querySelectorAll('.criterio-comentario');
+                if (error) {
+                    console.warn('Error en autoguardado Supabase:', error.message);
+                    mostrarAvisoDiscretoAutoguardado('Respaldo local activo (sin conexión)', true);
+                    return;
+                }
 
-                document.querySelectorAll('.criterio-select').forEach((sel, i) => {
-                    const item = criterioActualItems[sel.dataset.idx];
-                    if (!item) return;
-                    const comentario = comentariosEls[i] ? comentariosEls[i].value : '';
-                    if (sel.value === 'no_cumple') defectos++;
-                    selecciones.push({
-                        id: item.id,
-                        descripcion: item.descripcion,
-                        resultado: sel.value,
-                        tipo: item.tipo,
-                        peso: item.peso,
-                        comentario: comentario
-                    });
-                });
+                hayCambiosSinGuardar = false;
+                ultimoCambioTimestamp = Date.now();
+                localStorage.removeItem(`gama_backup_eval_${evalId}`);
 
-                const rosterMetaStr = agRosterObj
-                    ? `ROSTER:${agRosterObj.codigo} | ${agRosterObj.nombre} | Sup: ${agRosterObj.supervisor} | Site: ${agRosterObj.site}`
-                    : null;
+                // Actualizar caché local para mantener sincronizadas las tablas
+                const idxCache = evaluacionesCache.findIndex(e => e.id === evalId);
+                if (idxCache !== -1 && evalActualizada) {
+                    evaluacionesCache[idxCache] = { ...evaluacionesCache[idxCache], ...evalActualizada };
+                    actualizarPanelConteoNuevaEvaluacion();
+                }
 
                 const badgeEstado = document.getElementById('badge-estado-form');
-                const estadoActual = (badgeEstado && badgeEstado.textContent.includes('Final')) ? 'finalizada' : 'borrador';
-
-                const registroSilencioso = {
-                    skill_id: skillId,
-                    formulario_id: formId,
-                    es_calibracion: document.getElementById('eval-es-calibracion')?.checked || false,
-                    estado: estadoActual,
-                    fecha_interaccion: fechaInteraccionVal ? new Date(fechaInteraccionVal).toISOString() : null,
-                    id_interaccion_audio: idAudio,
-                    evidencia_url_o_texto: rosterMetaStr,
-                    selecciones_criterios: selecciones,
-                    puntaje_ponderado: calc.ponderado,
-                    falla_critica: calc.hayAutoFail,
-                    calificacion_final: calc.final,
-                    defectos_contados: defectos,
-                    oportunidades_defecto: criterioActualItems.length,
-                    hallazgo_causa_raiz: document.getElementById('eval-causa-raiz')?.value || null,
-                    feedback_texto: feedbackGeneral || null
-                };
-
-                const { error } = await sb.from('evaluaciones')
-                    .update(registroSilencioso)
-                    .eq('id', evalId);
-
-                if (!error) {
-                    hayCambiosSinGuardar = false;
-
-                    if (estadoActual === 'borrador' && badgeEstado) {
-                        badgeEstado.textContent = 'Guardada (Borrador)';
-                        badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
-                    }
-
-                    const hora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                    mostrarAvisoDiscretoAutoguardado(`Guardado automáticamente (${hora})`);
+                if (registroSilencioso.estado === 'borrador' && badgeEstado) {
+                    badgeEstado.textContent = 'Guardada (Borrador)';
+                    badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
                 }
+
+                const hora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                mostrarAvisoDiscretoAutoguardado(`Autoguardado listo (${hora})`);
             } catch (err) {
-                // Falla silenciosa para no interrumpir al usuario
+                console.warn('Excepción en autoguardado:', err);
             } finally {
                 autoguardadoEnCurso = false;
             }
         }
 
+        // Escuchar cambios en todo el formulario (incluyendo criterios dinámicos)
         const formEvalElemento = document.getElementById('eval-form');
         if (formEvalElemento) {
-            ['input', 'change'].forEach(evento => {
-                formEvalElemento.addEventListener(evento, () => {
-                    if (esPantallaDeEdicionActiva()) {
-                        hayCambiosSinGuardar = true;
-                        if (!intervaloAutoguardado5Min) {
-                            iniciarRelojAutoguardado();
-                        }
-                    }
-                });
-            });
+            formEvalElemento.addEventListener('input', marcarCambioEnFormulario);
+            formEvalElemento.addEventListener('change', marcarCambioEnFormulario);
         }
-
-        const _abrirEvaluacionExistenteOriginal = abrirEvaluacionExistente;
-        abrirEvaluacionExistente = function(evalObj) {
-            _abrirEvaluacionExistenteOriginal(evalObj);
-            hayCambiosSinGuardar = false;
-            iniciarRelojAutoguardado();
-        };
-
-        const _volverAlHubCategoriasOriginal = volverAlHubCategorias;
-        volverAlHubCategorias = function(reiniciarTimer = true) {
-            detenerRelojAutoguardado();
-            _volverAlHubCategoriasOriginal(reiniciarTimer);
-        };
-
-        const _mostrarTabOriginal = mostrarTab;
-        mostrarTab = function(tabId, forzarReinicioCero = false) {
-            if (tabId !== 'tab-nueva-eval') {
-                detenerRelojAutoguardado();
-            }
-            _mostrarTabOriginal(tabId, forzarReinicioCero);
-        };
-
-        const _procesarGuardadoEvaluacionOriginal = procesarGuardadoEvaluacion;
-        procesarGuardadoEvaluacion = async function(estadoDestino) {
-            hayCambiosSinGuardar = false;
-            await _procesarGuardadoEvaluacionOriginal(estadoDestino);
-        };
-    </script>
+</script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
         <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
