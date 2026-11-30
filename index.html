@@ -3698,12 +3698,12 @@
             mostrarVista('landing-view');
         }
 
-        // // =========================================================================
-        // SISTEMA DE AUTOGUARDADO CADA 5 MINUTOS (CORREGIDO Y RESILIENTE)
+        // // // =========================================================================
+        // SISTEMA DE AUTOGUARDADO CADA 5 MINUTOS (MEJORADO Y CON RECUPERACIÓN)
         // =========================================================================
         let intervaloVerificacionAutoguardado = null;
         let hayCambiosSinGuardar = false;
-        let ultimoCambioTimestamp = 0;
+        let ultimoGuardadoTimestamp = Date.now();
         let autoguardadoEnCurso = false;
         const INTERVALO_AUTOGUARDADO_MS = 5 * 60 * 1000; // 5 minutos exactos
 
@@ -3716,7 +3716,7 @@
             texto.textContent = mensaje;
             if (punto) {
                 punto.className = esError
-                    ? 'w-2 h-2 rounded-full bg-amber-400 animate-ping'
+                    ? 'w-2 h-2 rounded-full bg-red-500 animate-ping'
                     : 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
             }
             toast.classList.remove('hidden');
@@ -3724,7 +3724,7 @@
             clearTimeout(toast._hideTimer);
             toast._hideTimer = setTimeout(() => {
                 toast.classList.add('hidden');
-            }, 4000);
+            }, esError ? 7000 : 4000);
         }
 
         function esPantallaDeEdicionActiva() {
@@ -3742,12 +3742,11 @@
 
         function marcarCambioEnFormulario() {
             if (!esPantallaDeEdicionActiva()) return;
-            if (!hayCambiosSinGuardar) {
-                ultimoCambioTimestamp = Date.now();
-            }
             hayCambiosSinGuardar = true;
             guardarRespaldoLocalTemporal();
-            iniciarMonitorAutoguardado();
+            if (!intervaloVerificacionAutoguardado) {
+                iniciarMonitorAutoguardado();
+            }
         }
 
         function detenerMonitorAutoguardado() {
@@ -3756,26 +3755,31 @@
                 intervaloVerificacionAutoguardado = null;
             }
             hayCambiosSinGuardar = false;
-            ultimoCambioTimestamp = 0;
         }
 
         function iniciarMonitorAutoguardado() {
-            if (intervaloVerificacionAutoguardado) return;
+            if (intervaloVerificacionAutoguardado) {
+                clearInterval(intervaloVerificacionAutoguardado);
+            }
+            ultimoGuardadoTimestamp = Date.now();
 
-            // Verifica cada 15 segundos si ya transcurrieron 5 minutos reales
+            // Revisa cada 10 segundos si ya pasaron 5 minutos desde el último guardado
             intervaloVerificacionAutoguardado = setInterval(async () => {
                 if (!esPantallaDeEdicionActiva()) {
                     detenerMonitorAutoguardado();
                     return;
                 }
 
-                if (!hayCambiosSinGuardar || autoguardadoEnCurso) return;
-
-                const tiempoTranscurrido = Date.now() - ultimoCambioTimestamp;
-                if (tiempoTranscurrido >= INTERVALO_AUTOGUARDADO_MS) {
-                    await ejecutarAutoguardadoSilencioso();
+                const tiempoTranscurrido = Date.now() - ultimoGuardadoTimestamp;
+                if (tiempoTranscurrido >= INTERVALO_AUTOGUARDADO_MS && !autoguardadoEnCurso) {
+                    if (hayCambiosSinGuardar) {
+                        await ejecutarAutoguardadoSilencioso();
+                    } else {
+                        // Reinicia el ciclo de 5 minutos si no hubo cambios
+                        ultimoGuardadoTimestamp = Date.now();
+                    }
                 }
-            }, 15000);
+            }, 10000);
         }
 
         function recolectarDatosActualesFormulario() {
@@ -3850,7 +3854,7 @@
 
         async function ejecutarAutoguardadoSilencioso() {
             const evalId = document.getElementById('eval-id-registro')?.value;
-            if (!evalId || !perfilActual) return;
+            if (!evalId || !perfilActual || autoguardadoEnCurso) return;
 
             autoguardadoEnCurso = true;
             try {
@@ -3863,16 +3867,15 @@
                     .single();
 
                 if (error) {
-                    console.warn('Error en autoguardado Supabase:', error.message);
-                    mostrarAvisoDiscretoAutoguardado('Respaldo local activo (sin conexión)', true);
+                    console.error('Error en autoguardado Supabase:', error);
+                    mostrarAvisoDiscretoAutoguardado(`Error autoguardado: ${error.message}`, true);
                     return;
                 }
 
                 hayCambiosSinGuardar = false;
-                ultimoCambioTimestamp = Date.now();
+                ultimoGuardadoTimestamp = Date.now();
                 localStorage.removeItem(`gama_backup_eval_${evalId}`);
 
-                // Actualizar caché local para mantener sincronizadas las tablas
                 const idxCache = evaluacionesCache.findIndex(e => e.id === evalId);
                 if (idxCache !== -1 && evalActualizada) {
                     evaluacionesCache[idxCache] = { ...evaluacionesCache[idxCache], ...evalActualizada };
@@ -3888,18 +3891,29 @@
                 const hora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 mostrarAvisoDiscretoAutoguardado(`Autoguardado listo (${hora})`);
             } catch (err) {
-                console.warn('Excepción en autoguardado:', err);
+                console.error('Excepción en autoguardado:', err);
+                mostrarAvisoDiscretoAutoguardado('Fallo de red en autoguardado (respaldo local activo)', true);
             } finally {
                 autoguardadoEnCurso = false;
             }
         }
 
-        // Escuchar cambios en todo el formulario (incluyendo criterios dinámicos)
+        // Escuchar cambios en todo el formulario
         const formEvalElemento = document.getElementById('eval-form');
         if (formEvalElemento) {
             formEvalElemento.addEventListener('input', marcarCambioEnFormulario);
             formEvalElemento.addEventListener('change', marcarCambioEnFormulario);
         }
+
+        // Guardar automáticamente si el usuario cambia de pestaña del navegador y ya pasaron >= 5 min
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden' && esPantallaDeEdicionActiva() && hayCambiosSinGuardar) {
+                guardarRespaldoLocalTemporal();
+                if (Date.now() - ultimoGuardadoTimestamp >= INTERVALO_AUTOGUARDADO_MS) {
+                    ejecutarAutoguardadoSilencioso();
+                }
+            }
+        });
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
