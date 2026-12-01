@@ -902,7 +902,7 @@
 
                     <div id="vista-tabla-tiempo-muerto" class="hidden overflow-x-auto">
                         <div class="bg-amber-50 px-5 py-2.5 border-b border-amber-200 flex justify-between items-center">
-                            <span class="text-xs font-bold text-amber-900 uppercase">Historial de Tiempo Muerto Registrado</span>
+                            <span class="text-xs font-bold text-amber-900 uppercase">Historial de Tiempo Muerto (Navegación Fuera de Edición, Vista Previa y Manual)</span>
                             <button type="button" onclick="alternarVistaTiempoMuerto(false)" class="text-xs text-blue-700 font-bold hover:underline">
                                 ← Volver a Tiempos por Pantalla
                             </button>
@@ -913,17 +913,14 @@
                                     <th class="py-3 px-4">Fecha y Hora</th>
                                     <th class="py-3 px-4">Colaborador</th>
                                     <th class="py-3 px-4">Rol</th>
-                                    <th class="py-3 px-4">Razón</th>
+                                    <th class="py-3 px-4">Razón / Pantalla</th>
+                                    <th class="py-3 px-4">Duración</th>
                                     <th class="py-3 px-4">Comentarios</th>
                                 </tr>
                             </thead>
                             <tbody id="tabla-tiempo-muerto-body" class="divide-y divide-slate-200"></tbody>
                         </table>
                     </div>
-                </div>
-            </section>
-        </main>
-    </div>
 
     <div id="modal-tiempo-muerto" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-amber-200">
@@ -2154,10 +2151,18 @@
             document.getElementById('timer-reloj-display').textContent = formatearSegundos(segTranscurridos);
         }
 
+        function esTramoDeTiempoMuerto(nombrePantalla) {
+            if (!nombrePantalla) return true;
+            if (nombrePantalla.startsWith('Editando Eval #')) return false;
+            return true;
+        }
+
         async function registrarTramoTiempo(nombrePantalla, inicioMs, finMs) {
             if (!perfilActual) return;
             const duracionSegundos = Math.max(1, Math.round((finMs - inicioMs) / 1000));
             const dupInfo = obtenerInfoDuplicadoActual();
+            const fechaInicioIso = new Date(inicioMs).toISOString();
+            const fechaFinIso = new Date(finMs).toISOString();
 
             const payload = {
                 usuario_id: perfilActual.id,
@@ -2165,8 +2170,8 @@
                 codigo_empleado: perfilActual.codigo_empleado,
                 rol: perfilActual.rol,
                 vista_pantalla: nombrePantalla,
-                fecha_inicio: new Date(inicioMs).toISOString(),
-                fecha_fin: new Date(finMs).toISOString(),
+                fecha_inicio: fechaInicioIso,
+                fecha_fin: fechaFinIso,
                 duracion_segundos: duracionSegundos,
                 es_duplicado: dupInfo.esDuplicado,
                 paginas_abiertas_detalle: dupInfo.paginasAbiertas
@@ -2177,6 +2182,27 @@
                     cargarTiempos();
                 }
             });
+
+            if (esTramoDeTiempoMuerto(nombrePantalla)) {
+                const payloadTiempoMuertoAuto = {
+                    usuario_id: perfilActual.id,
+                    codigo_empleado: perfilActual.codigo_empleado,
+                    nombre_usuario: perfilActual.nombre_completo,
+                    rol: perfilActual.rol,
+                    razon: `Navegación / ${nombrePantalla}`,
+                    comentarios: dupInfo.esDuplicado ? `Pestaña duplicada (${dupInfo.paginasAbiertas})` : 'Registro automático fuera de edición',
+                    duracion_segundos: duracionSegundos,
+                    fecha_inicio: fechaInicioIso,
+                    fecha_fin: fechaFinIso,
+                    origen_registro: 'Automático'
+                };
+
+                sb.from('tiempos_muertos').insert([payloadTiempoMuertoAuto]).then(() => {
+                    if (!document.getElementById('tab-tiempos').classList.contains('hidden')) {
+                        cargarRegistroTiempoMuerto();
+                    }
+                });
+            }
 
             if (GOOGLE_SHEETS_WEBHOOK_URL && GOOGLE_SHEETS_WEBHOOK_URL.startsWith('http')) {
                 fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
@@ -2588,29 +2614,63 @@
         });
 
 
+        function aplicarFiltroPermisosTiemposPorRol(query) {
+            const r = perfilActual?.rol || '';
+
+            if (['Admin', 'Administrador', 'Manager', 'Cliente'].includes(r)) {
+                return query;
+            }
+
+            if (r === 'Supervisor QA') {
+                const idsEquipoQA = usuariosCache
+                    .filter(u => u.id === perfilActual.id || (u.rol && u.rol.startsWith('QA')))
+                    .map(u => u.id);
+                return query.in('usuario_id', idsEquipoQA.length ? idsEquipoQA : [perfilActual.id]);
+            }
+
+            if (['Supervisor', 'Team Lead', 'Team_Lead'].includes(r)) {
+                const idsEquipoSup = usuariosCache
+                    .filter(u => u.id === perfilActual.id || u.supervisor_id === perfilActual.id)
+                    .map(u => u.id);
+                return query.in('usuario_id', idsEquipoSup.length ? idsEquipoSup : [perfilActual.id]);
+            }
+
+            return query.eq('usuario_id', perfilActual.id);
+        }
+
         async function cargarRegistroTiempoMuerto() {
             let query = sb.from('tiempos_muertos').select('*');
-            if (!esRolAdminOManager() && !esRolSupervisorQA() && !esRolSupervisorOTL()) {
-                query = query.eq('usuario_id', perfilActual.id);
-            }
-            const { data } = await query.order('fecha_registro', { ascending: false }).limit(100);
+            query = aplicarFiltroPermisosTiemposPorRol(query);
+
+            const { data } = await query.order('fecha_registro', { ascending: false }).limit(150);
 
             const tbody = document.getElementById('tabla-tiempo-muerto-body');
             if (!tbody) return;
             const lista = data || [];
             if (lista.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-xs">No hay registros de tiempo muerto disponibles para tu usuario.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400 text-xs">No hay registros de tiempo muerto disponibles para tu rol.</td></tr>`;
                 return;
             }
 
-            tbody.innerHTML = lista.map(tm => `
-                <tr class="hover:bg-slate-50">
-                    <td class="py-2.5 px-4 text-xs text-slate-500">${new Date(tm.fecha_registro).toLocaleString()}</td>
-                    <td class="py-2.5 px-4 font-medium">${tm.nombre_usuario} <span class="text-xs text-slate-400">(${tm.codigo_empleado})</span></td>
-                    <td class="py-2.5 px-4"><span class="text-xs bg-slate-100 px-2 py-0.5 rounded font-semibold">${tm.rol}</span></td>
-                    <td class="py-2.5 px-4"><span class="text-xs bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-bold">${tm.razon}</span></td>
-                    <td class="py-2.5 px-4 text-xs text-slate-700 whitespace-pre-line">${tm.comentarios}</td>
-                </tr>`).join('');
+            tbody.innerHTML = lista.map(tm => {
+                const duracionSeg = Number(tm.duracion_segundos || 0);
+                const duracionTexto = duracionSeg > 0 ? formatearSegundos(duracionSeg) : 'Manual';
+                const esAuto = tm.origen_registro === 'Automático';
+
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="py-2.5 px-4 text-xs text-slate-500">${new Date(tm.fecha_registro).toLocaleString()}</td>
+                        <td class="py-2.5 px-4 font-medium">${tm.nombre_usuario} <span class="text-xs text-slate-400">(${tm.codigo_empleado})</span></td>
+                        <td class="py-2.5 px-4"><span class="text-xs bg-slate-100 px-2 py-0.5 rounded font-semibold">${tm.rol}</span></td>
+                        <td class="py-2.5 px-4">
+                            <span class="text-xs ${esAuto ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'} px-2.5 py-0.5 rounded-full font-bold">
+                                ${tm.razon}
+                            </span>
+                        </td>
+                        <td class="py-2.5 px-4 font-mono font-bold text-rose-700">${duracionTexto}</td>
+                        <td class="py-2.5 px-4 text-xs text-slate-700 whitespace-pre-line">${tm.comentarios || '-'}</td>
+                    </tr>`;
+            }).join('');
         }
 
         async function refrescarTablasTiempos() {
@@ -2618,31 +2678,41 @@
             await cargarRegistroTiempoMuerto();
         }
 
-
         async function cargarTiempos() {
             let query = sb.from('tiempos_actividad_pantalla').select('*');
-            if (!esRolAdminOManager() && !esRolSupervisorQA() && !esRolSupervisorOTL()) {
-                query = query.eq('usuario_id', perfilActual.id);
-            }
-            const { data } = await query.order('fecha_inicio', { ascending: false }).limit(50);
+            query = aplicarFiltroPermisosTiemposPorRol(query);
+
+            const { data } = await query.order('fecha_inicio', { ascending: false }).limit(100);
 
             const tbody = document.getElementById('tabla-tiempos-body');
             if (!tbody) return;
             tbody.innerHTML = '';
-            (data || []).forEach(t => {
+            const lista = data || [];
+
+            if (lista.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay registros de actividad disponibles para tu rol.</td></tr>`;
+                return;
+            }
+
+            lista.forEach(t => {
                 const dupBadge = t.es_duplicado
                     ? `<span class="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">Sí</span> <span class="text-[11px] text-slate-500 block mt-0.5">${t.paginas_abiertas_detalle || ''}</span>`
                     : `<span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-semibold">No</span>`;
+
+                const esTM = esTramoDeTiempoMuerto(t.vista_pantalla);
+                const etiquetaTM = esTM
+                    ? `<span class="ml-1.5 text-[10px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full font-bold">Tiempo Muerto</span>`
+                    : `<span class="ml-1.5 text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold">Edición</span>`;
 
                 tbody.innerHTML += `
                     <tr class="hover:bg-slate-50">
                         <td class="py-2.5 px-4 font-medium">${t.nombre_usuario} <span class="text-xs text-slate-400">(${t.codigo_empleado})</span></td>
                         <td class="py-2.5 px-4"><span class="text-xs bg-slate-100 px-2 py-0.5 rounded font-semibold">${t.rol}</span></td>
-                        <td class="py-2.5 px-4 font-semibold text-blue-700">${t.vista_pantalla}</td>
+                        <td class="py-2.5 px-4 font-semibold text-blue-700">${t.vista_pantalla} ${etiquetaTM}</td>
                         <td class="py-2.5 px-4">${dupBadge}</td>
                         <td class="py-2.5 px-4 text-xs text-slate-500">${new Date(t.fecha_inicio).toLocaleTimeString()}</td>
                         <td class="py-2.5 px-4 text-xs text-slate-500">${new Date(t.fecha_fin).toLocaleTimeString()}</td>
-                        <td class="py-2.5 px-4 font-mono font-bold text-emerald-700">${formatearSegundos(t.duracion_segundos)}</td>
+                        <td class="py-2.5 px-4 font-mono font-bold ${esTM ? 'text-rose-700' : 'text-emerald-700'}">${formatearSegundos(t.duracion_segundos)}</td>
                     </tr>`;
             });
         }
@@ -3178,8 +3248,9 @@ await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
                 </div>
             `;
 
-            document.getElementById('modal-detalle').classList.remove('hidden');
-iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
+           document.getElementById('modal-detalle').classList.remove('hidden');
+            iniciarOContinuarCronometro(tabActualId, `Vista Previa Eval #${ev.numero_evaluacion}`);
+            iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
             if (window.lucide) lucide.createIcons();
         }
 
@@ -3240,8 +3311,9 @@ iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
         }
 
         function cerrarModal() {
-finalizarRastreoAuditoriaEvaluacion(false);
+            finalizarRastreoAuditoriaEvaluacion(false);
             document.getElementById('modal-detalle').classList.add('hidden');
+            iniciarOContinuarCronometro(tabActualId);
         }
 
         async function marcarRevisado(evalId) {
