@@ -1492,34 +1492,65 @@
 
         let sesionCalibracionActiva = null;
 
-        function inicializarVistaCalibracion() {
-            poblarSelectorLideresCalibracion();
-            poblarSelectoresInvitacionCalibracion();
-            renderizarListaMisCalibraciones();
-            renderizarQueuesCalibracion();
-            cambiarSubtabCalibracion('ver');
-            if (window.lucide) lucide.createIcons();
-        }
+        const ROLES_AUTORIZADOS_CREAR_CALIBRACION = [
+         'Administrador',
+         'Admin',
+         'Manager',
+         'Supervisor QA',
+         'QA Nivel 12'
+     ];
 
-        function cambiarSubtabCalibracion(subtab) {
-            const subtabs = ['ver', 'crear', 'queues', 'invitacion'];
-            subtabs.forEach(s => {
-                const panel = document.getElementById(`subtab-calib-${s}`);
-                const btn = document.getElementById(`btn-subtab-calib-${s}`);
-                const activo = (s === subtab);
-                if (panel) panel.classList.toggle('hidden', !activo);
-                if (btn) {
-                    btn.className = activo
-                        ? 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-700 text-white shadow-sm transition flex items-center gap-1.5'
-                        : 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 transition flex items-center gap-1.5';
-                }
-            });
+     function puedeCrearSesionCalibracion() {
+         if (!perfilActual) return false;
+         const rolPermitido = ROLES_AUTORIZADOS_CREAR_CALIBRACION.includes(perfilActual.rol);
+         const queuesAuth = Array.isArray(perfilActual.queues_autorizadas) ? perfilActual.queues_autorizadas : [];
+         const permisoExplicito = queuesAuth.includes('Calibracion::Crear') || queuesAuth.includes('ALL');
+         return rolPermitido || permisoExplicito;
+     }
 
-            if (subtab === 'ver') renderizarListaMisCalibraciones();
-            if (subtab === 'queues') renderizarQueuesCalibracion();
-            if (subtab === 'invitacion') poblarSelectoresInvitacionCalibracion();
-            if (window.lucide) lucide.createIcons();
-        }
+     function inicializarVistaCalibracion() {
+         const autorizadoCrear = puedeCrearSesionCalibracion();
+
+         const btnCrear = document.getElementById('btn-subtab-calib-crear');
+         const btnInvitacion = document.getElementById('btn-subtab-calib-invitacion');
+         if (btnCrear) btnCrear.classList.toggle('hidden', !autorizadoCrear);
+         if (btnInvitacion) btnInvitacion.classList.toggle('hidden', !autorizadoCrear);
+
+         if (autorizadoCrear) {
+             poblarSelectorLideresCalibracion();
+             poblarSelectoresInvitacionCalibracion();
+         }
+
+         renderizarListaMisCalibraciones();
+         renderizarQueuesCalibracion();
+         cambiarSubtabCalibracion('ver');
+         if (window.lucide) lucide.createIcons();
+     }
+
+     function cambiarSubtabCalibracion(subtab) {
+         if ((subtab === 'crear' || subtab === 'invitacion') && !puedeCrearSesionCalibracion()) {
+             alert(`Tu rol (${perfilActual?.rol || 'Actual'}) no cuenta con permisos autorizados para crear sesiones de calibración.`);
+             return;
+         }
+
+         const subtabs = ['ver', 'crear', 'queues', 'invitacion'];
+         subtabs.forEach(s => {
+             const panel = document.getElementById(`subtab-calib-${s}`);
+             const btn = document.getElementById(`btn-subtab-calib-${s}`);
+             const activo = (s === subtab);
+             if (panel) panel.classList.toggle('hidden', !activo);
+             if (btn && !btn.classList.contains('hidden')) {
+                 btn.className = activo
+                     ? 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-700 text-white shadow-sm transition flex items-center gap-1.5'
+                     : 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 transition flex items-center gap-1.5';
+             }
+         });
+
+         if (subtab === 'ver') renderizarListaMisCalibraciones();
+         if (subtab === 'queues') renderizarQueuesCalibracion();
+         if (subtab === 'invitacion' && puedeCrearSesionCalibracion()) poblarSelectoresInvitacionCalibracion();
+         if (window.lucide) lucide.createIcons();
+     }
 
         function obtenerEtiquetaTipoCalibracion(ev) {
             const canal = (ev.canal || '').trim();
@@ -1839,6 +1870,10 @@
         });
 
         async function cargarEvaluacionParaCalibracion() {
+if (!puedeCrearSesionCalibracion()) {
+             alert(`Acceso denegado: El rol "${perfilActual?.rol}" no está autorizado para crear nuevas sesiones de calibración.`);
+             return;
+         }
             const lider = document.getElementById('calib-select-lider').value;
             const numEval = parseInt(document.getElementById('calib-input-num-eval').value, 10);
 
@@ -1980,6 +2015,10 @@
         }
 
         async function iniciarCalibracionDesdeQueue(canal, subtipo) {
+if (!puedeCrearSesionCalibracion()) {
+             alert(`Acceso denegado: El rol "${perfilActual?.rol}" no está autorizado para crear nuevas sesiones de calibración.`);
+             return;
+         }
             const { data: { user }, error: authErr } = await sb.auth.getUser();
             if (authErr || !user) {
                 alert('Tu sesión ha expirado. Por favor vuelve a iniciar sesión.');
@@ -2806,34 +2845,106 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        function poblarSelectorAgentesRoster() {
-            const selAgente = document.getElementById('eval-agente');
-            if (!selAgente) return;
-            selAgente.innerHTML = `<option value="">Selecciona un agente del Roster...</option>`;
-            ROSTER_DATA_PRUEBA.forEach(ag => {
-                selAgente.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo} · ${ag.skill} · ${ag.campana})</option>`;
-            });
-        }
+        let rosterAuditoriaQACache = [];
 
-        function actualizarDatosAgenteRoster() {
-            const cod = document.getElementById('eval-agente').value;
-            const ag = ROSTER_DATA_PRUEBA.find(x => x.codigo === cod);
-            if (!ag) {
-                document.getElementById('eval-agente-info').value = '';
-                document.getElementById('eval-lideres-info').value = '';
-                return;
-            }
-            document.getElementById('eval-agente-info').value = `${ag.codigo} | ${ag.skill} (${ag.rol}) | Site: ${ag.site}`;
-            document.getElementById('eval-lideres-info').value = `Sup: ${ag.supervisor} | Mgr: ${ag.manager} | Client: ${ag.client}`;
+     async function poblarSelectorAgentesRoster() {
+         const selAgente = document.getElementById('eval-agente');
+         const labelEvaluado = document.getElementById('label-select-evaluado');
+         if (!selAgente) return;
 
-            const selSkill = document.getElementById('eval-skill');
-            for (let i = 0; i < selSkill.options.length; i++) {
-                if (selSkill.options[i].text.toLowerCase().includes(ag.campana.toLowerCase())) {
-                    selSkill.selectedIndex = i;
-                    break;
-                }
-            }
-        }
+         const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
+         const esQueueAuditorias = (canalActual === 'Auditorias');
+
+         if (esQueueAuditorias) {
+             if (labelEvaluado) labelEvaluado.textContent = 'Analista QA a Auditar (Roster QA Only) *';
+             selAgente.innerHTML = `<option value="">Cargando roster QA Only...</option>`;
+
+             const { data: rosterQA, error } = await sb
+                 .from('roster')
+                 .select('*')
+                 .eq('tipo_roster', 'QA Only')
+                 .order('nombre', { ascending: true });
+
+             if (!error && rosterQA && rosterQA.length > 0) {
+                 rosterAuditoriaQACache = rosterQA;
+                 selAgente.innerHTML = `<option value="">Selecciona un Analista QA (QA Only)...</option>`;
+                 rosterQA.forEach(qa => {
+                     const cod = qa.codigo_empleado || qa.codigo || qa.id;
+                     const nombre = qa.nombre_completo || qa.nombre;
+                     const site = qa.site || 'N/A';
+                     const skill = qa.skill || 'QA';
+                     selAgente.innerHTML += `<option value="${cod}">${nombre} (${cod} · ${skill} · ${site})</option>`;
+                 });
+                 return;
+             }
+
+             const qasUsuarios = usuariosCache.filter(u =>
+                 u.activo && (u.rol?.startsWith('QA') || u.rol === 'Supervisor QA')
+             );
+             rosterAuditoriaQACache = qasUsuarios.map(u => {
+                 const supObj = usuariosCache.find(s => s.id === u.supervisor_id);
+                 const mgrObj = usuariosCache.find(m => m.id === u.manager_id);
+                 return {
+                     codigo: u.codigo_empleado,
+                     nombre: u.nombre_completo,
+                     rol: u.rol,
+                     skill: 'QA Only',
+                     site: u.site || 'General',
+                     supervisor: supObj ? supObj.nombre_completo : 'Supervisor QA',
+                     manager: mgrObj ? mgrObj.nombre_completo : 'Manager QA',
+                     client: 'GAMA Quality',
+                     campana: 'Auditoría QA'
+                 };
+             });
+
+             selAgente.innerHTML = `<option value="">Selecciona un Analista QA (QA Only)...</option>`;
+             rosterAuditoriaQACache.forEach(qa => {
+                 selAgente.innerHTML += `<option value="${qa.codigo}">${qa.nombre} (${qa.codigo} · ${qa.rol} · ${qa.site})</option>`;
+             });
+         } else {
+             if (labelEvaluado) labelEvaluado.textContent = 'Agente a Evaluar (Roster) *';
+             selAgente.innerHTML = `<option value="">Selecciona un agente del Roster...</option>`;
+             ROSTER_DATA_PRUEBA.forEach(ag => {
+                 selAgente.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo} · ${ag.skill} · ${ag.campana})</option>`;
+             });
+         }
+     }
+
+     function actualizarDatosAgenteRoster() {
+         const cod = document.getElementById('eval-agente').value;
+         const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
+         const esQueueAuditorias = (canalActual === 'Auditorias');
+
+         const fuenteRoster = esQueueAuditorias ? rosterAuditoriaQACache : ROSTER_DATA_PRUEBA;
+         const registro = fuenteRoster.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === cod);
+
+         if (!registro) {
+             document.getElementById('eval-agente-info').value = '';
+             document.getElementById('eval-lideres-info').value = '';
+             return;
+         }
+
+         const codigoFinal = registro.codigo_empleado || registro.codigo || cod;
+         const skillFinal = registro.skill || 'QA Only';
+         const rolFinal = registro.rol || 'Analista QA';
+         const siteFinal = registro.site || 'N/A';
+         const supFinal = registro.supervisor || 'N/A';
+         const mgrFinal = registro.manager || 'N/A';
+         const clientFinal = registro.client || registro.cliente || 'GAMA Quality';
+
+         document.getElementById('eval-agente-info').value = `${codigoFinal} | ${skillFinal} (${rolFinal}) | Site: ${siteFinal}`;
+         document.getElementById('eval-lideres-info').value = `Sup: ${supFinal} | Mgr: ${mgrFinal} | Client: ${clientFinal}`;
+
+         const selSkill = document.getElementById('eval-skill');
+         if (registro.campana) {
+             for (let i = 0; i < selSkill.options.length; i++) {
+                 if (selSkill.options[i].text.toLowerCase().includes(registro.campana.toLowerCase())) {
+                     selSkill.selectedIndex = i;
+                     break;
+                 }
+             }
+         }
+     }
 
         let esEdicionCalibracionActiva = false;
 
@@ -2924,27 +3035,27 @@
             abrirEvaluacionExistente(nuevaEval);
         }
 
-        function abrirEvaluacionExistente(evalObj) {
-            document.getElementById('hub-categorias-eval').classList.add('hidden');
-            document.getElementById('contenedor-form-eval').classList.remove('hidden');
+        async function abrirEvaluacionExistente(evalObj) {
+         document.getElementById('hub-categorias-eval').classList.add('hidden');
+         document.getElementById('contenedor-form-eval').classList.remove('hidden');
 
-            document.getElementById('eval-form').reset();
-            poblarSelectorAgentesRoster();
+         document.getElementById('eval-form').reset();
+         document.getElementById('eval-id-registro').value = evalObj.id;
+         document.getElementById('eval-numero-registro').value = evalObj.numero_evaluacion;
+         document.getElementById('eval-canal-oculto').value = evalObj.canal;
+         document.getElementById('eval-subtipo-oculto').value = evalObj.subtipo_evaluacion || 'Crear nueva evaluación';
 
-            esEdicionCalibracionActiva = Boolean(evalObj.es_calibracion);
-            const btnVolver = document.getElementById('btn-volver-queues');
-            const txtVolver = document.getElementById('texto-btn-volver-queues');
-            if (btnVolver && txtVolver) {
-                txtVolver.textContent = esEdicionCalibracionActiva ? 'Volver a queue' : 'Volver a Queues';
-                btnVolver.className = esEdicionCalibracionActiva
-                    ? 'text-xs font-bold text-purple-700 hover:underline flex items-center gap-1 mb-2'
-                    : 'text-xs font-bold text-blue-600 hover:underline flex items-center gap-1 mb-2';
-            }
+         await poblarSelectorAgentesRoster();
 
-            document.getElementById('eval-id-registro').value = evalObj.id;
-            document.getElementById('eval-numero-registro').value = evalObj.numero_evaluacion;
-            document.getElementById('eval-canal-oculto').value = evalObj.canal;
-            document.getElementById('eval-subtipo-oculto').value = evalObj.subtipo_evaluacion || 'Crear nueva evaluación';
+         esEdicionCalibracionActiva = Boolean(evalObj.es_calibracion);
+         const btnVolver = document.getElementById('btn-volver-queues');
+         const txtVolver = document.getElementById('texto-btn-volver-queues');
+         if (btnVolver && txtVolver) {
+             txtVolver.textContent = esEdicionCalibracionActiva ? 'Volver a queue' : 'Volver a Queues';
+             btnVolver.className = esEdicionCalibracionActiva
+                 ? 'text-xs font-bold text-purple-700 hover:underline flex items-center gap-1 mb-2'
+                 : 'text-xs font-bold text-blue-600 hover:underline flex items-center gap-1 mb-2';
+         }
 
             const fechaInicioIso = evalObj.fecha_creacion_inicio || new Date().toISOString();
             document.getElementById('eval-fecha-inicio-iso').value = fechaInicioIso;
@@ -3091,106 +3202,108 @@
         }
 
  async function procesarGuardadoEvaluacion(estadoDestino) {
-            const rosterCod = document.getElementById('eval-agente').value || null;
-            const agRosterObj = ROSTER_DATA_PRUEBA.find(x => x.codigo === rosterCod);
+         const rosterCod = document.getElementById('eval-agente').value || null;
+         const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
+         const fuenteRoster = (canalActual === 'Auditorias') ? rosterAuditoriaQACache : ROSTER_DATA_PRUEBA;
+         const agRosterObj = fuenteRoster.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === rosterCod);
 
-            const rawSkillId = document.getElementById('eval-skill').value || null;
-            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-            const skillId = (rawSkillId && uuidRegex.test(rawSkillId)) ? rawSkillId : null;
-            const formId = document.getElementById('eval-form-select').value || null;
-            const idAudio = document.getElementById('eval-id-audio').value.trim() || null;
-            const fechaInteraccionVal = document.getElementById('eval-fecha-interaccion').value;
-            const feedbackGeneral = document.getElementById('eval-feedback').value.trim();
+         const rawSkillId = document.getElementById('eval-skill').value || null;
+         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+         const skillId = (rawSkillId && uuidRegex.test(rawSkillId)) ? rawSkillId : null;
+         const formId = document.getElementById('eval-form-select').value || null;
+         const idAudio = document.getElementById('eval-id-audio').value.trim() || null;
+         const fechaInteraccionVal = document.getElementById('eval-fecha-interaccion').value;
+         const feedbackGeneral = document.getElementById('eval-feedback').value.trim();
 
-            if (estadoDestino === 'finalizada') {
-                if (!rosterCod || !skillId || !idAudio || !fechaInteraccionVal || !feedbackGeneral) {
-                    alert('Para ejecutar el Guardado Final completa: Agente (Roster), Campaña/Skill, ID Interacción, Fecha/Hora Interacción y Resumen Ejecutivo.');
-                    return;
-                }
-            }
+         if (estadoDestino === 'finalizada') {
+             if (!rosterCod || !skillId || !idAudio || !fechaInteraccionVal || !feedbackGeneral) {
+                 return;
+             }
+         }
 
-            const btnBorrador = document.getElementById('btn-guardar-borrador');
-            const btnFinal = document.getElementById('btn-guardado-final');
-            btnBorrador.disabled = true;
-            btnFinal.disabled = true;
+         const btnBorrador = document.getElementById('btn-guardar-borrador');
+         const btnFinal = document.getElementById('btn-guardado-final');
+         btnBorrador.disabled = true;
+         btnFinal.disabled = true;
 
-            const calc = recalcularPuntaje();
-            const selecciones = [];
-            let defectos = 0;
-            const comentariosEls = document.querySelectorAll('.criterio-comentario');
+         const calc = recalcularPuntaje();
+         const selecciones = [];
+         let defectos = 0;
+         const comentariosEls = document.querySelectorAll('.criterio-comentario');
 
-            document.querySelectorAll('.criterio-select').forEach((sel, i) => {
-                const item = criterioActualItems[sel.dataset.idx];
-                const comentario = comentariosEls[i] ? comentariosEls[i].value : '';
-                if (sel.value === 'no_cumple') defectos++;
-                selecciones.push({
-                    id: item.id,
-                    descripcion: item.descripcion,
-                    resultado: sel.value,
-                    tipo: item.tipo,
-                    peso: item.peso,
-                    comentario: comentario
-                });
-            });
+         document.querySelectorAll('.criterio-select').forEach((sel, i) => {
+             const item = criterioActualItems[sel.dataset.idx];
+             const comentario = comentariosEls[i] ? comentariosEls[i].value : '';
+             if (sel.value === 'no_cumple') defectos++;
+             selecciones.push({
+                 id: item.id,
+                 descripcion: item.descripcion,
+                 resultado: sel.value,
+                 tipo: item.tipo,
+                 peso: item.peso,
+                 comentario: comentario
+             });
+         });
 
-            const evalId = document.getElementById('eval-id-registro').value;
-            const ahoraIso = new Date().toISOString();
-            const rosterMetaStr = agRosterObj
-                ? `ROSTER:${agRosterObj.codigo} | ${agRosterObj.nombre} | Sup: ${agRosterObj.supervisor} | Site: ${agRosterObj.site}`
-                : null;
+         const evalId = document.getElementById('eval-id-registro').value;
+         const ahoraIso = new Date().toISOString();
+         const codRosterFinal = agRosterObj ? (agRosterObj.codigo_empleado || agRosterObj.codigo) : null;
+         const nomRosterFinal = agRosterObj ? (agRosterObj.nombre_completo || agRosterObj.nombre) : null;
+         const rosterMetaStr = agRosterObj
+             ? `ROSTER:${codRosterFinal} | ${nomRosterFinal} | Sup: ${agRosterObj.supervisor || 'N/A'} | Site: ${agRosterObj.site || 'N/A'}`
+             : null;
 
-            const registroEval = {
-                skill_id: skillId,
-                formulario_id: formId,
-                es_calibracion: document.getElementById('eval-es-calibracion').checked,
-                estado: estadoDestino,
-                fecha_interaccion: fechaInteraccionVal ? new Date(fechaInteraccionVal).toISOString() : null,
-                fecha_guardado_final: estadoDestino === 'finalizada' ? ahoraIso : null,
-                id_interaccion_audio: idAudio,
-                evidencia_url_o_texto: rosterMetaStr,
-                selecciones_criterios: selecciones,
-                puntaje_ponderado: calc.ponderado,
-                falla_critica: calc.hayAutoFail,
-                calificacion_final: calc.final,
-                defectos_contados: defectos,
-                oportunidades_defecto: criterioActualItems.length,
-                hallazgo_causa_raiz: document.getElementById('eval-causa-raiz').value || null,
-                feedback_texto: feedbackGeneral || null
-            };
+         const registroEval = {
+             skill_id: skillId,
+             formulario_id: formId,
+             es_calibracion: document.getElementById('eval-es-calibracion').checked,
+             estado: estadoDestino,
+             fecha_interaccion: fechaInteraccionVal ? new Date(fechaInteraccionVal).toISOString() : null,
+             fecha_guardado_final: estadoDestino === 'finalizada' ? ahoraIso : null,
+             id_interaccion_audio: idAudio,
+             evidencia_url_o_texto: rosterMetaStr,
+             selecciones_criterios: selecciones,
+             puntaje_ponderado: calc.ponderado,
+             falla_critica: calc.hayAutoFail,
+             calificacion_final: calc.final,
+             defectos_contados: defectos,
+             oportunidades_defecto: criterioActualItems.length,
+             hallazgo_causa_raiz: document.getElementById('eval-causa-raiz').value || null,
+             feedback_texto: feedbackGeneral || null
+         };
 
-registrarEventoEnSesionAuditoria('guardado_manual');
-await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
-            const { data: evalGuardada, error } = await sb.from('evaluaciones')
-                .update(registroEval)
-                .eq('id', evalId)
-                .select()
-                .single();
+         registrarEventoEnSesionAuditoria('guardado_manual');
+         await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
 
-            btnBorrador.disabled = false;
-            btnFinal.disabled = false;
+         const { data: evalGuardada, error } = await sb.from('evaluaciones')
+             .update(registroEval)
+             .eq('id', evalId)
+             .select()
+             .single();
 
-            if (error) {
-                alert('Error al guardar: ' + error.message);
-                return;
-            }
+         btnBorrador.disabled = false;
+         btnFinal.disabled = false;
 
-            detenerMonitorAutoguardado();
-            localStorage.removeItem(`gama_backup_eval_${evalId}`);
+         if (error) {
+             console.error('Error al guardar evaluación:', error.message);
+             return;
+         }
 
-            if (estadoDestino === 'borrador') {
-                const badgeEstado = document.getElementById('badge-estado-form');
-                badgeEstado.textContent = 'Guardada (Borrador)';
-                badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
-                alert(`Evaluación #${evalGuardada.numero_evaluacion} guardada en Borradores.`);
-                await cargarEvaluaciones();
-                iniciarMonitorAutoguardado();
-            } else {
-                exportarEvaluacionExterna(evalGuardada, selecciones, agRosterObj);
-                alert(`¡Guardado Final completado! Evaluación #${evalGuardada.numero_evaluacion} (${evalGuardada.calificacion_final}%).`);
-                await cargarEvaluaciones();
-                volverAlHubCategorias(true);
-            }
-        }
+         detenerMonitorAutoguardado();
+         localStorage.removeItem(`gama_backup_eval_${evalId}`);
+
+         if (estadoDestino === 'borrador') {
+             const badgeEstado = document.getElementById('badge-estado-form');
+             badgeEstado.textContent = 'Guardada (Borrador)';
+             badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
+             await cargarEvaluaciones();
+             iniciarMonitorAutoguardado();
+         } else {
+             exportarEvaluacionExterna(evalGuardada, selecciones, agRosterObj);
+             await cargarEvaluaciones();
+             volverAlHubCategorias(true);
+         }
+     }
 
         function exportarEvaluacionExterna(ev, selecciones, agRosterObj) {
             if (!GOOGLE_SHEETS_EVALUACIONES_WEBHOOK_URL || !GOOGLE_SHEETS_EVALUACIONES_WEBHOOK_URL.startsWith('http')) return;
@@ -3854,24 +3967,34 @@ await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
             } else {
                 const email = document.getElementById('user-correo').value;
                 const password = document.getElementById('user-password').value;
-                const { data: authData, error: authErr } = await sbRegistro.auth.signUp({
-                    email,
-                    password,
-                    options: { emailRedirectTo: window.location.origin }
-                });
+                const urlWebActual = window.location.origin;
 
-                if (authErr || !authData.user) {
-                    alert('Error creando acceso: ' + (authErr?.message || ''));
-                } else {
-                    const { error: dbErr } = await sb.from('usuarios').insert([{ id: authData.user.id, correo: email, ...datosPerfil }]);
-                    if (dbErr) alert('Error en perfil: ' + dbErr.message);
-                    else {
-                        alert('Usuario creado exitosamente.');
-                        cerrarModalUsuario();
-                        await cargarCatalogos();
-                    }
-                }
-            }
+             const { data: authData, error: authErr } = await sbRegistro.auth.signUp({
+                 email,
+                 password,
+                 options: {
+                     emailRedirectTo: `${urlWebActual}/`,
+                     data: {
+                         nombre_completo: datosPerfil.nombre_completo,
+                         codigo_empleado: datosPerfil.codigo_empleado,
+                         rol: datosPerfil.rol,
+                         portal_url: urlWebActual
+                     }
+                 }
+             });
+
+             if (authErr || !authData.user) {
+                 alert('Error creando acceso: ' + (authErr?.message || ''));
+             } else {
+                 const { error: dbErr } = await sb.from('usuarios').insert([{ id: authData.user.id, correo: email, ...datosPerfil }]);
+                 if (dbErr) {
+                     alert('Error en perfil: ' + dbErr.message);
+                 } else {
+                     cerrarModalUsuario();
+                     await cargarCatalogos();
+                 }
+             }
+         }
             btn.disabled = false;
             btn.textContent = 'Guardar Usuario';
         });
