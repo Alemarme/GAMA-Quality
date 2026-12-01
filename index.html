@@ -706,9 +706,9 @@
                 <div id="contenedor-form-eval" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
                     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-200 pb-5 mb-6">
                         <div>
-                            <button type="button" onclick="volverAlHubCategorias()" class="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1 mb-2">
-                                <i data-lucide="arrow-left" class="w-4 h-4"></i> Volver a Queues
-                            </button>
+                            <button type="button" id="btn-volver-queues" onclick="manejarSalidaEvaluacion()" class="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1 mb-2">
+    <i data-lucide="arrow-left" class="w-4 h-4"></i> <span id="texto-btn-volver-queues">Volver a Queues</span>
+</button>
                             <div class="flex items-center gap-2.5 flex-wrap">
                                 <span id="form-numero-eval-badge" class="bg-slate-900 text-white text-xs font-extrabold px-3 py-1 rounded-full"></span>
                                 <span id="form-badge-categoria" class="bg-blue-700 text-white text-xs font-bold px-3 py-1 rounded-full uppercase"></span>
@@ -2824,14 +2824,22 @@
             }
         }
 
+        let esEdicionCalibracionActiva = false;
+
         function crearFilaItemEvaluacionID(ev, colorClase) {
             const evJson = JSON.stringify(ev).replace(/'/g, "&#39;");
+            const nombreQueue = ev.canal ? `${ev.canal}${ev.es_calibracion ? ' · Calibración' : ''}` : 'Sin Queue';
             return `
-                <div class="flex items-center justify-between bg-slate-50 hover:bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-lg">
-                    <button type="button" onclick='abrirPopUpSoloLectura(${evJson})' class="font-mono font-bold ${colorClase} hover:underline text-sm">
-                        #${ev.numero_evaluacion}
-                    </button>
-                    <div class="flex items-center gap-1.5">
+                <div class="flex items-center justify-between bg-slate-50 hover:bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-lg gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" onclick='abrirPopUpSoloLectura(${evJson})' class="font-mono font-bold ${colorClase} hover:underline text-sm">
+                            #${ev.numero_evaluacion}
+                        </button>
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                            ${nombreQueue}
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
                         <button type="button" onclick='abrirEvaluacionExistente(${evJson})' title="Editar" class="p-1.5 rounded-md text-slate-600 hover:text-blue-600 hover:bg-blue-50">
                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                         </button>
@@ -2912,6 +2920,16 @@
             document.getElementById('eval-form').reset();
             poblarSelectorAgentesRoster();
 
+            esEdicionCalibracionActiva = Boolean(evalObj.es_calibracion);
+            const btnVolver = document.getElementById('btn-volver-queues');
+            const txtVolver = document.getElementById('texto-btn-volver-queues');
+            if (btnVolver && txtVolver) {
+                txtVolver.textContent = esEdicionCalibracionActiva ? 'Volver a queue' : 'Volver a Queues';
+                btnVolver.className = esEdicionCalibracionActiva
+                    ? 'text-xs font-bold text-purple-700 hover:underline flex items-center gap-1 mb-2'
+                    : 'text-xs font-bold text-blue-600 hover:underline flex items-center gap-1 mb-2';
+            }
+
             document.getElementById('eval-id-registro').value = evalObj.id;
             document.getElementById('eval-numero-registro').value = evalObj.numero_evaluacion;
             document.getElementById('eval-canal-oculto').value = evalObj.canal;
@@ -2961,7 +2979,7 @@
 
             renderizarRubrica(evalObj.selecciones_criterios || []);
             iniciarOContinuarCronometro('tab-nueva-eval', `Editando Eval #${evalObj.numero_evaluacion}`);
-iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
+            iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
             window.scrollTo(0, 0);
 
             hayCambiosSinGuardar = false;
@@ -2969,9 +2987,26 @@ iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
             iniciarMonitorAutoguardado();
         }
 
-        function volverAlHubCategorias(reiniciarTimer = true) {
-finalizarRastreoAuditoriaEvaluacion(false);
+        function manejarSalidaEvaluacion() {
+            const esCalibracion = esEdicionCalibracionActiva || document.getElementById('eval-es-calibracion')?.checked;
+            finalizarRastreoAuditoriaEvaluacion(false);
             detenerMonitorAutoguardado();
+            document.getElementById('contenedor-form-eval').classList.add('hidden');
+            document.getElementById('hub-categorias-eval').classList.remove('hidden');
+            esEdicionCalibracionActiva = false;
+
+            if (esCalibracion) {
+                mostrarTab('tab-calibracion', false);
+                cambiarSubtabCalibracion('queues');
+            } else {
+                volverAlHubCategorias(true);
+            }
+        }
+
+        function volverAlHubCategorias(reiniciarTimer = true) {
+            finalizarRastreoAuditoriaEvaluacion(false);
+            detenerMonitorAutoguardado();
+            esEdicionCalibracionActiva = false;
             document.getElementById('contenedor-form-eval').classList.add('hidden');
             document.getElementById('hub-categorias-eval').classList.remove('hidden');
             actualizarPanelConteoNuevaEvaluacion();
@@ -3242,7 +3277,7 @@ await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
             document.getElementById('box-enviar-correo-ficha').classList.add('hidden');
             document.getElementById('input-correo-destino-ficha').value = '';
 
-            document.getElementById('modal-titulo').textContent = `Evaluación #${ev.numero_evaluacion} · Nota: ${Number(ev.calificacion_final).toFixed(1)}%`;
+            document.getElementById('modal-titulo').textContent = `Evaluación #${ev.numero_evaluacion} (${ev.canal}) · Nota: ${Number(ev.calificacion_final).toFixed(1)}%`;
             document.getElementById('modal-subtitulo').textContent = `Queue: ${ev.canal} (${ev.subtipo_evaluacion || 'Estándar'})`;
 
             const badge = document.getElementById('modal-estado-badge');
@@ -3566,8 +3601,11 @@ await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
                 tbodyGlobal.innerHTML += `
                     <tr class="hover:bg-slate-50">
                         <td class="py-3 px-4 font-bold text-blue-700">
-                            <button type="button" onclick='abrirPopUpSoloLectura(${evJson})' class="font-mono hover:underline">#${ev.numero_evaluacion}</button>
-                        </td>
+    <div class="flex items-center gap-1.5 flex-wrap">
+        <button type="button" onclick='abrirPopUpSoloLectura(${evJson})' class="font-mono hover:underline">#${ev.numero_evaluacion}</button>
+        <span class="text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-semibold">${ev.canal}</span>
+    </div>
+</td>
                         <td class="py-3 px-4 text-xs text-slate-600 font-medium">${fechaCreacionMostrar}</td>
                         <td class="py-3 px-4"><p class="font-medium">${agInfo.nombre}</p><p class="text-xs text-slate-400">${agInfo.site}</p></td>
                         <td class="py-3 px-4 text-slate-600">${ev.qa?.nombre_completo || 'N/A'}</td>
