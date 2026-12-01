@@ -3234,6 +3234,10 @@ await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
         }
 
         function abrirPopUpSoloLectura(ev) {
+            const modalDetalleEl = document.getElementById('modal-detalle');
+            if (modalDetalleEl && modalDetalleEl.parentElement !== document.body) {
+                document.body.appendChild(modalDetalleEl);
+            }
             evaluacionVistaPopUpActual = ev;
             document.getElementById('box-enviar-correo-ficha').classList.add('hidden');
             document.getElementById('input-correo-destino-ficha').value = '';
