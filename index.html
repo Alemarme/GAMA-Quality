@@ -3204,7 +3204,19 @@ function cerrarModalValidacionCampos() {
     document.getElementById('modal-validacion-campos').classList.add('hidden');
 }
 
+function limpiarErroresVisualesFormulario() {
+    ['eval-agente', 'eval-skill', 'eval-form-select', 'eval-id-audio', 'eval-fecha-interaccion', 'eval-feedback'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('border-red-500', 'ring-2', 'ring-red-200');
+    });
+    document.querySelectorAll('.criterio-comentario').forEach(tx => {
+        tx.classList.remove('border-red-500', 'ring-2', 'ring-red-200');
+    });
+}
+
 async function procesarGuardadoEvaluacion(estadoDestino) {
+    limpiarErroresVisualesFormulario();
+
     const rosterCod = document.getElementById('eval-agente').value || null;
     const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
     const fuenteRoster = (canalActual === 'Auditorias') ? rosterAuditoriaQACache : ROSTER_DATA_PRUEBA;
@@ -3220,12 +3232,30 @@ async function procesarGuardadoEvaluacion(estadoDestino) {
 
     if (estadoDestino === 'finalizada') {
         const faltantes = [];
-        if (!rosterCod) faltantes.push('Agente / Analista a Evaluar (Roster)');
-        if (!rawSkillId) faltantes.push('Campaña / Skill');
-        if (!formId) faltantes.push('Tipo de Form (Rúbrica)');
-        if (!idAudio) faltantes.push('ID Audio / Interacción');
-        if (!fechaInteraccionVal) faltantes.push('Fecha y Hora de Interacción');
-        if (!feedbackGeneral) faltantes.push('Resumen Ejecutivo / Plan de Acción');
+        const marcarInvalido = (idEl, etiqueta) => {
+            faltantes.push(etiqueta);
+            const el = document.getElementById(idEl);
+            if (el) el.classList.add('border-red-500', 'ring-2', 'ring-red-200');
+        };
+
+        if (!rosterCod) marcarInvalido('eval-agente', 'Agente / Analista a Evaluar (Roster)');
+        if (!rawSkillId) marcarInvalido('eval-skill', 'Campaña / Skill');
+        if (!formId) marcarInvalido('eval-form-select', 'Tipo de Form (Rúbrica)');
+        if (!idAudio) marcarInvalido('eval-id-audio', 'ID Audio / Interacción');
+        if (!fechaInteraccionVal) marcarInvalido('eval-fecha-interaccion', 'Fecha y Hora de Interacción');
+
+        // Validar que cada criterio marcado como "No Cumple" tenga retroalimentación escrita
+        const comentariosElsVal = document.querySelectorAll('.criterio-comentario');
+        document.querySelectorAll('.criterio-select').forEach((sel, i) => {
+            const item = criterioActualItems[sel.dataset.idx];
+            const comentarioTx = comentariosElsVal[i];
+            if (item && sel.value === 'no_cumple' && (!comentarioTx || !comentarioTx.value.trim())) {
+                faltantes.push(`Retroalimentación obligatoria en criterio "${item.id}" (marcado como No Cumple)`);
+                if (comentarioTx) comentarioTx.classList.add('border-red-500', 'ring-2', 'ring-red-200');
+            }
+        });
+
+        if (!feedbackGeneral) marcarInvalido('eval-feedback', 'Resumen Ejecutivo / Plan de Acción');
 
         if (faltantes.length > 0) {
             const listaEl = document.getElementById('lista-campos-faltantes');
@@ -3962,27 +3992,46 @@ async function eliminarUsuarioSeleccionado() {
         return;
     }
 
-    const confirmado = confirm(`¿Estás seguro de que deseas eliminar permanentemente al usuario "${nombreUsuario}"? Esta acción no se puede deshacer.`);
+    const confirmado = confirm(`¿Estás seguro de que deseas eliminar permanentemente al usuario "${nombreUsuario}"?\n\nEsta acción eliminará su acceso al directorio y desvinculará sus asignaciones.`);
     if (!confirmado) return;
 
     const btn = document.getElementById('btn-eliminar-usuario-modal');
     btn.disabled = true;
     btn.textContent = 'Eliminando...';
 
-    const { error } = await sb.from('usuarios').delete().eq('id', userId);
+    try {
+        // 1. Desvincular si era supervisor o manager de otros usuarios
+        await sb.from('usuarios').update({ supervisor_id: null }).eq('supervisor_id', userId);
+        await sb.from('usuarios').update({ manager_id: null }).eq('manager_id', userId);
 
-    btn.disabled = false;
-    btn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> Eliminar Usuario';
-    if (window.lucide) lucide.createIcons();
+        // 2. Desvincular referencias en evaluaciones para evitar bloqueo por llave foránea
+        await sb.from('evaluaciones').update({ agente_id: null }).eq('agente_id', userId);
 
-    if (error) {
-        alert('Error al eliminar usuario (verifica si tiene registros asociados o permisos RLS): ' + error.message);
-        return;
+        // 3. Ejecutar eliminación en la tabla pública de usuarios
+        const { data: eliminado, error } = await sb
+            .from('usuarios')
+            .delete()
+            .eq('id', userId)
+            .select();
+
+        if (error) {
+            alert('No se pudo eliminar el usuario: ' + error.message + '\n\nSugerencia: Si tiene evaluaciones históricas como QA, desmarca "Usuario Activo" para revocar su acceso sin perder historial.');
+            return;
+        }
+
+        if (!eliminado || eliminado.length === 0) {
+            alert('Supabase bloqueó la eliminación por políticas de seguridad (RLS). Verifica que el rol Administrador tenga permiso DELETE en la tabla "usuarios".');
+            return;
+        }
+
+        cerrarModalUsuario();
+        await cargarCatalogos();
+        alert(`Usuario "${nombreUsuario}" eliminado correctamente del directorio.`);
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> Eliminar Usuario';
+        if (window.lucide) lucide.createIcons();
     }
-
-    cerrarModalUsuario();
-    await cargarCatalogos();
-    alert(`Usuario "${nombreUsuario}" eliminado correctamente.`);
 }
 
         function cerrarModalUsuario() {
