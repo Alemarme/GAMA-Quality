@@ -1184,8 +1184,9 @@
                 </div>
 
                 <div class="flex justify-between items-center pt-3 border-t">
-                 <button type="button" id="btn-eliminar-usuario-modal" onclick="eliminarUsuarioSeleccionado()"
-                     class="hidden px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg flex items-center gap-1.5 text-xs shadow-sm transition">
+                <button type="button" id="btn-eliminar-usuario-modal" onclick="eliminarUsuarioSeleccionado()"
+                     style="display: none;"
+                     class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg items-center gap-1.5 text-xs shadow-sm transition">
                      <i data-lucide="trash-2" class="w-4 h-4"></i> Eliminar Usuario
                  </button>
                  <div class="flex justify-end gap-2 ml-auto">
@@ -3965,7 +3966,7 @@ async function procesarGuardadoEvaluacion(estadoDestino) {
         grupoCreds.classList.add('hidden');
         inputCorreo.required = false;
         inputPass.required = false;
-        if (btnEliminarUser) btnEliminarUser.classList.remove('hidden');
+        if (btnEliminarUser) btnEliminarUser.style.display = 'inline-flex';
     } else {
         document.getElementById('modal-user-titulo').textContent = 'Registrar Nuevo Usuario';
         document.getElementById('edit-user-id').value = '';
@@ -3976,7 +3977,7 @@ async function procesarGuardadoEvaluacion(estadoDestino) {
         grupoCreds.classList.remove('hidden');
         inputCorreo.required = true;
         inputPass.required = true;
-        if (btnEliminarUser) btnEliminarUser.classList.add('hidden');
+        if (btnEliminarUser) btnEliminarUser.style.display = 'none';
     }
     document.getElementById('modal-usuario').classList.remove('hidden');
     if (window.lucide) lucide.createIcons();
@@ -3992,7 +3993,7 @@ async function eliminarUsuarioSeleccionado() {
         return;
     }
 
-    const confirmado = confirm(`¿Estás seguro de que deseas eliminar permanentemente al usuario "${nombreUsuario}"?\n\nEsta acción eliminará su acceso al directorio y desvinculará sus asignaciones.`);
+    const confirmado = confirm(`¿Estás seguro de que deseas eliminar permanentemente al usuario "${nombreUsuario}"?\n\nSe borrarán todas sus evaluaciones, tiempos y perfil operativo, dejando únicamente constancia de su correo en autenticación.`);
     if (!confirmado) return;
 
     const btn = document.getElementById('btn-eliminar-usuario-modal');
@@ -4000,33 +4001,18 @@ async function eliminarUsuarioSeleccionado() {
     btn.textContent = 'Eliminando...';
 
     try {
-        // 1. Desvincular si era supervisor o manager de otros usuarios
-        await sb.from('usuarios').update({ supervisor_id: null }).eq('supervisor_id', userId);
-        await sb.from('usuarios').update({ manager_id: null }).eq('manager_id', userId);
-
-        // 2. Desvincular referencias en evaluaciones para evitar bloqueo por llave foránea
-        await sb.from('evaluaciones').update({ agente_id: null }).eq('agente_id', userId);
-
-        // 3. Ejecutar eliminación en la tabla pública de usuarios
-        const { data: eliminado, error } = await sb
-            .from('usuarios')
-            .delete()
-            .eq('id', userId)
-            .select();
+        const { error } = await sb.rpc('eliminar_usuario_y_data', { target_user_id: userId });
 
         if (error) {
-            alert('No se pudo eliminar el usuario: ' + error.message + '\n\nSugerencia: Si tiene evaluaciones históricas como QA, desmarca "Usuario Activo" para revocar su acceso sin perder historial.');
-            return;
-        }
-
-        if (!eliminado || eliminado.length === 0) {
-            alert('Supabase bloqueó la eliminación por políticas de seguridad (RLS). Verifica que el rol Administrador tenga permiso DELETE en la tabla "usuarios".');
+            alert('Error al eliminar usuario y su data: ' + error.message);
             return;
         }
 
         cerrarModalUsuario();
         await cargarCatalogos();
-        alert(`Usuario "${nombreUsuario}" eliminado correctamente del directorio.`);
+        await cargarEvaluaciones();
+        await refrescarTablasTiempos();
+        alert(`Usuario "${nombreUsuario}" y toda su data operativa eliminados correctamente.`);
     } finally {
         btn.disabled = false;
         btn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> Eliminar Usuario';
@@ -4066,36 +4052,61 @@ async function eliminarUsuarioSeleccionado() {
                 if (error) alert('Error al actualizar: ' + error.message);
                 else { cerrarModalUsuario(); await cargarCatalogos(); }
             } else {
-                const email = document.getElementById('user-correo').value;
+                const email = document.getElementById('user-correo').value.trim();
                 const password = document.getElementById('user-password').value;
                 const urlWebActual = window.location.origin;
 
-             const { data: authData, error: authErr } = await sbRegistro.auth.signUp({
-                 email,
-                 password,
-                 options: {
-                     emailRedirectTo: `${urlWebActual}/`,
-                     data: {
-                         nombre_completo: datosPerfil.nombre_completo,
-                         codigo_empleado: datosPerfil.codigo_empleado,
-                         rol: datosPerfil.rol,
-                         portal_url: urlWebActual
-                     }
-                 }
-             });
+                // 1. Verificar si el correo ya existió en auth.users para actualizar su contraseña y reactivarlo
+                const { data: idExistente, error: rpcErr } = await sb.rpc('reactivar_auth_existente', {
+                    p_correo: email,
+                    p_password: password,
+                    p_nombre_completo: datosPerfil.nombre_completo,
+                    p_codigo_empleado: datosPerfil.codigo_empleado,
+                    p_rol: datosPerfil.rol
+                });
 
-             if (authErr || !authData.user) {
-                 alert('Error creando acceso: ' + (authErr?.message || ''));
-             } else {
-                 const { error: dbErr } = await sb.from('usuarios').insert([{ id: authData.user.id, correo: email, ...datosPerfil }]);
-                 if (dbErr) {
-                     alert('Error en perfil: ' + dbErr.message);
-                 } else {
-                     cerrarModalUsuario();
-                     await cargarCatalogos();
-                 }
-             }
-         }
+                if (rpcErr) {
+                    alert('Error verificando registro previo del correo: ' + rpcErr.message);
+                } else if (idExistente) {
+                    // Correo detectado: insertar perfil limpio en public.usuarios con el mismo ID de auth.users
+                    const { error: dbErr } = await sb.from('usuarios').insert([{ id: idExistente, correo: email, ...datosPerfil }]);
+                    if (dbErr) {
+                        alert('Error creando nuevo perfil: ' + dbErr.message);
+                    } else {
+                        cerrarModalUsuario();
+                        await cargarCatalogos();
+                        await cargarEvaluaciones();
+                        alert('Correo previo detectado: contraseña actualizada y perfil creado desde cero.');
+                    }
+                } else {
+                    // 2. Correo 100% nuevo: ejecutar signUp normal
+                    const { data: authData, error: authErr } = await sbRegistro.auth.signUp({
+                        email,
+                        password,
+                        options: {
+                            emailRedirectTo: `${urlWebActual}/`,
+                            data: {
+                                nombre_completo: datosPerfil.nombre_completo,
+                                codigo_empleado: datosPerfil.codigo_empleado,
+                                rol: datosPerfil.rol,
+                                portal_url: urlWebActual
+                            }
+                        }
+                    });
+
+                    if (authErr || !authData.user) {
+                        alert('Error creando acceso: ' + (authErr?.message || ''));
+                    } else {
+                        const { error: dbErr } = await sb.from('usuarios').insert([{ id: authData.user.id, correo: email, ...datosPerfil }]);
+                        if (dbErr) {
+                            alert('Error en perfil: ' + dbErr.message);
+                        } else {
+                            cerrarModalUsuario();
+                            await cargarCatalogos();
+                        }
+                    }
+                }
+            }
             btn.disabled = false;
             btn.textContent = 'Guardar Usuario';
         });
