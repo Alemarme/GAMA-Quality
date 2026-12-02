@@ -1183,10 +1183,16 @@
                     </label>
                 </div>
 
-                <div class="flex justify-end gap-2 pt-3 border-t">
-                    <button type="button" onclick="cerrarModalUsuario()" class="px-4 py-2 border rounded-lg text-slate-600">Cancelar</button>
-                    <button type="submit" id="btn-guardar-usuario" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">Guardar Usuario</button>
-                </div>
+                <div class="flex justify-between items-center pt-3 border-t">
+                 <button type="button" id="btn-eliminar-usuario-modal" onclick="eliminarUsuarioSeleccionado()"
+                     class="hidden px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg flex items-center gap-1.5 text-xs shadow-sm transition">
+                     <i data-lucide="trash-2" class="w-4 h-4"></i> Eliminar Usuario
+                 </button>
+                 <div class="flex justify-end gap-2 ml-auto">
+                     <button type="button" onclick="cerrarModalUsuario()" class="px-4 py-2 border rounded-lg text-slate-600">Cancelar</button>
+                     <button type="submit" id="btn-guardar-usuario" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">Guardar Usuario</button>
+                 </div>
+             </div>
             </form>
         </div>
     </div>
@@ -3110,20 +3116,13 @@ if (!puedeCrearSesionCalibracion()) {
         }
 
         function manejarSalidaEvaluacion() {
-            const esCalibracion = esEdicionCalibracionActiva || document.getElementById('eval-es-calibracion')?.checked;
-            finalizarRastreoAuditoriaEvaluacion(false);
-            detenerMonitorAutoguardado();
-            document.getElementById('contenedor-form-eval').classList.add('hidden');
-            document.getElementById('hub-categorias-eval').classList.remove('hidden');
-            esEdicionCalibracionActiva = false;
-
-            if (esCalibracion) {
-                mostrarTab('tab-calibracion', false);
-                cambiarSubtabCalibracion('queues');
-            } else {
-                volverAlHubCategorias(true);
-            }
-        }
+    finalizarRastreoAuditoriaEvaluacion(false);
+    detenerMonitorAutoguardado();
+    esEdicionCalibracionActiva = false;
+    document.getElementById('contenedor-form-eval').classList.add('hidden');
+    document.getElementById('hub-categorias-eval').classList.remove('hidden');
+    volverAlHubCategorias(true);
+}
 
         function volverAlHubCategorias(reiniciarTimer = true) {
             finalizarRastreoAuditoriaEvaluacion(false);
@@ -3201,109 +3200,125 @@ if (!puedeCrearSesionCalibracion()) {
             return { ponderado, hayAutoFail, final };
         }
 
- async function procesarGuardadoEvaluacion(estadoDestino) {
-         const rosterCod = document.getElementById('eval-agente').value || null;
-         const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
-         const fuenteRoster = (canalActual === 'Auditorias') ? rosterAuditoriaQACache : ROSTER_DATA_PRUEBA;
-         const agRosterObj = fuenteRoster.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === rosterCod);
+function cerrarModalValidacionCampos() {
+    document.getElementById('modal-validacion-campos').classList.add('hidden');
+}
 
-         const rawSkillId = document.getElementById('eval-skill').value || null;
-         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-         const skillId = (rawSkillId && uuidRegex.test(rawSkillId)) ? rawSkillId : null;
-         const formId = document.getElementById('eval-form-select').value || null;
-         const idAudio = document.getElementById('eval-id-audio').value.trim() || null;
-         const fechaInteraccionVal = document.getElementById('eval-fecha-interaccion').value;
-         const feedbackGeneral = document.getElementById('eval-feedback').value.trim();
+async function procesarGuardadoEvaluacion(estadoDestino) {
+    const rosterCod = document.getElementById('eval-agente').value || null;
+    const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
+    const fuenteRoster = (canalActual === 'Auditorias') ? rosterAuditoriaQACache : ROSTER_DATA_PRUEBA;
+    const agRosterObj = fuenteRoster.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === rosterCod);
 
-         if (estadoDestino === 'finalizada') {
-             if (!rosterCod || !skillId || !idAudio || !fechaInteraccionVal || !feedbackGeneral) {
-                 return;
-             }
-         }
+    const rawSkillId = document.getElementById('eval-skill').value || null;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const skillId = (rawSkillId && uuidRegex.test(rawSkillId)) ? rawSkillId : null;
+    const formId = document.getElementById('eval-form-select').value || null;
+    const idAudio = document.getElementById('eval-id-audio').value.trim() || null;
+    const fechaInteraccionVal = document.getElementById('eval-fecha-interaccion').value;
+    const feedbackGeneral = document.getElementById('eval-feedback').value.trim();
 
-         const btnBorrador = document.getElementById('btn-guardar-borrador');
-         const btnFinal = document.getElementById('btn-guardado-final');
-         btnBorrador.disabled = true;
-         btnFinal.disabled = true;
+    if (estadoDestino === 'finalizada') {
+        const faltantes = [];
+        if (!rosterCod) faltantes.push('Agente / Analista a Evaluar (Roster)');
+        if (!rawSkillId) faltantes.push('Campaña / Skill');
+        if (!formId) faltantes.push('Tipo de Form (Rúbrica)');
+        if (!idAudio) faltantes.push('ID Audio / Interacción');
+        if (!fechaInteraccionVal) faltantes.push('Fecha y Hora de Interacción');
+        if (!feedbackGeneral) faltantes.push('Resumen Ejecutivo / Plan de Acción');
 
-         const calc = recalcularPuntaje();
-         const selecciones = [];
-         let defectos = 0;
-         const comentariosEls = document.querySelectorAll('.criterio-comentario');
+        if (faltantes.length > 0) {
+            const listaEl = document.getElementById('lista-campos-faltantes');
+            listaEl.innerHTML = faltantes.map(campo => `<li>${campo}</li>`).join('');
+            document.getElementById('modal-validacion-campos').classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+            return;
+        }
+    }
 
-         document.querySelectorAll('.criterio-select').forEach((sel, i) => {
-             const item = criterioActualItems[sel.dataset.idx];
-             const comentario = comentariosEls[i] ? comentariosEls[i].value : '';
-             if (sel.value === 'no_cumple') defectos++;
-             selecciones.push({
-                 id: item.id,
-                 descripcion: item.descripcion,
-                 resultado: sel.value,
-                 tipo: item.tipo,
-                 peso: item.peso,
-                 comentario: comentario
-             });
-         });
+    const btnBorrador = document.getElementById('btn-guardar-borrador');
+    const btnFinal = document.getElementById('btn-guardado-final');
+    btnBorrador.disabled = true;
+    btnFinal.disabled = true;
 
-         const evalId = document.getElementById('eval-id-registro').value;
-         const ahoraIso = new Date().toISOString();
-         const codRosterFinal = agRosterObj ? (agRosterObj.codigo_empleado || agRosterObj.codigo) : null;
-         const nomRosterFinal = agRosterObj ? (agRosterObj.nombre_completo || agRosterObj.nombre) : null;
-         const rosterMetaStr = agRosterObj
-             ? `ROSTER:${codRosterFinal} | ${nomRosterFinal} | Sup: ${agRosterObj.supervisor || 'N/A'} | Site: ${agRosterObj.site || 'N/A'}`
-             : null;
+    const calc = recalcularPuntaje();
+    const selecciones = [];
+    let defectos = 0;
+    const comentariosEls = document.querySelectorAll('.criterio-comentario');
 
-         const registroEval = {
-             skill_id: skillId,
-             formulario_id: formId,
-             es_calibracion: document.getElementById('eval-es-calibracion').checked,
-             estado: estadoDestino,
-             fecha_interaccion: fechaInteraccionVal ? new Date(fechaInteraccionVal).toISOString() : null,
-             fecha_guardado_final: estadoDestino === 'finalizada' ? ahoraIso : null,
-             id_interaccion_audio: idAudio,
-             evidencia_url_o_texto: rosterMetaStr,
-             selecciones_criterios: selecciones,
-             puntaje_ponderado: calc.ponderado,
-             falla_critica: calc.hayAutoFail,
-             calificacion_final: calc.final,
-             defectos_contados: defectos,
-             oportunidades_defecto: criterioActualItems.length,
-             hallazgo_causa_raiz: document.getElementById('eval-causa-raiz').value || null,
-             feedback_texto: feedbackGeneral || null
-         };
+    document.querySelectorAll('.criterio-select').forEach((sel, i) => {
+        const item = criterioActualItems[sel.dataset.idx];
+        const comentario = comentariosEls[i] ? comentariosEls[i].value : '';
+        if (sel.value === 'no_cumple') defectos++;
+        selecciones.push({
+            id: item.id,
+            descripcion: item.descripcion,
+            resultado: sel.value,
+            tipo: item.tipo,
+            peso: item.peso,
+            comentario: comentario
+        });
+    });
 
-         registrarEventoEnSesionAuditoria('guardado_manual');
-         await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
+    const evalId = document.getElementById('eval-id-registro').value;
+    const ahoraIso = new Date().toISOString();
+    const codRosterFinal = agRosterObj ? (agRosterObj.codigo_empleado || agRosterObj.codigo) : null;
+    const nomRosterFinal = agRosterObj ? (agRosterObj.nombre_completo || agRosterObj.nombre) : null;
+    const rosterMetaStr = agRosterObj
+        ? `ROSTER:${codRosterFinal} | ${nomRosterFinal} | Sup: ${agRosterObj.supervisor || 'N/A'} | Site: ${agRosterObj.site || 'N/A'}`
+        : null;
 
-         const { data: evalGuardada, error } = await sb.from('evaluaciones')
-             .update(registroEval)
-             .eq('id', evalId)
-             .select()
-             .single();
+    const registroEval = {
+        skill_id: skillId,
+        formulario_id: formId,
+        es_calibracion: document.getElementById('eval-es-calibracion').checked,
+        estado: estadoDestino,
+        fecha_interaccion: fechaInteraccionVal ? new Date(fechaInteraccionVal).toISOString() : null,
+        fecha_guardado_final: estadoDestino === 'finalizada' ? ahoraIso : null,
+        id_interaccion_audio: idAudio,
+        evidencia_url_o_texto: rosterMetaStr,
+        selecciones_criterios: selecciones,
+        puntaje_ponderado: calc.ponderado,
+        falla_critica: calc.hayAutoFail,
+        calificacion_final: calc.final,
+        defectos_contados: defectos,
+        oportunidades_defecto: criterioActualItems.length,
+        hallazgo_causa_raiz: document.getElementById('eval-causa-raiz').value || null,
+        feedback_texto: feedbackGeneral || null
+    };
 
-         btnBorrador.disabled = false;
-         btnFinal.disabled = false;
+    registrarEventoEnSesionAuditoria('guardado_manual');
+    await finalizarRastreoAuditoriaEvaluacion(estadoDestino === 'borrador');
 
-         if (error) {
-             console.error('Error al guardar evaluación:', error.message);
-             return;
-         }
+    const { data: evalGuardada, error } = await sb.from('evaluaciones')
+        .update(registroEval)
+        .eq('id', evalId)
+        .select()
+        .single();
 
-         detenerMonitorAutoguardado();
-         localStorage.removeItem(`gama_backup_eval_${evalId}`);
+    btnBorrador.disabled = false;
+    btnFinal.disabled = false;
 
-         if (estadoDestino === 'borrador') {
-             const badgeEstado = document.getElementById('badge-estado-form');
-             badgeEstado.textContent = 'Guardada (Borrador)';
-             badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
-             await cargarEvaluaciones();
-             iniciarMonitorAutoguardado();
-         } else {
-             exportarEvaluacionExterna(evalGuardada, selecciones, agRosterObj);
-             await cargarEvaluaciones();
-             volverAlHubCategorias(true);
-         }
-     }
+    if (error) {
+        alert('Error al guardar evaluación: ' + error.message);
+        return;
+    }
+
+    detenerMonitorAutoguardado();
+    localStorage.removeItem(`gama_backup_eval_${evalId}`);
+
+    if (estadoDestino === 'borrador') {
+        const badgeEstado = document.getElementById('badge-estado-form');
+        badgeEstado.textContent = 'Guardada (Borrador)';
+        badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
+        await cargarEvaluaciones();
+        iniciarMonitorAutoguardado();
+    } else {
+        exportarEvaluacionExterna(evalGuardada, selecciones, agRosterObj);
+        await cargarEvaluaciones();
+        volverAlHubCategorias(true);
+    }
+}
 
         function exportarEvaluacionExterna(ev, selecciones, agRosterObj) {
             if (!GOOGLE_SHEETS_EVALUACIONES_WEBHOOK_URL || !GOOGLE_SHEETS_EVALUACIONES_WEBHOOK_URL.startsWith('http')) return;
@@ -3895,43 +3910,80 @@ if (!puedeCrearSesionCalibracion()) {
         }
 
         function abrirModalUsuario(usuario = null) {
-            document.getElementById('user-crud-form').reset();
-            const grupoCreds = document.getElementById('grupo-credenciales-nuevas');
-            const inputCorreo = document.getElementById('user-correo');
-            const inputPass = document.getElementById('user-password');
-            const chks = document.querySelectorAll('.chk-queue-permiso');
+    document.getElementById('user-crud-form').reset();
+    const grupoCreds = document.getElementById('grupo-credenciales-nuevas');
+    const inputCorreo = document.getElementById('user-correo');
+    const inputPass = document.getElementById('user-password');
+    const chks = document.querySelectorAll('.chk-queue-permiso');
+    const btnEliminarUser = document.getElementById('btn-eliminar-usuario-modal');
 
-            if (usuario) {
-                document.getElementById('modal-user-titulo').textContent = `Editar Usuario: ${usuario.nombre_completo}`;
-                document.getElementById('edit-user-id').value = usuario.id;
-                document.getElementById('user-nombre').value = usuario.nombre_completo;
-                document.getElementById('user-codigo').value = usuario.codigo_empleado;
-                document.getElementById('user-rol').value = usuario.rol;
-                document.getElementById('user-site').value = usuario.site || '';
-                document.getElementById('user-supervisor').value = usuario.supervisor_id || '';
-                document.getElementById('user-manager').value = usuario.manager_id || '';
-                document.getElementById('user-activo').checked = usuario.activo;
-                document.getElementById('user-force-pwd').checked = Boolean(usuario.requiere_cambio_password);
+    if (usuario) {
+        document.getElementById('modal-user-titulo').textContent = `Editar Usuario: ${usuario.nombre_completo}`;
+        document.getElementById('edit-user-id').value = usuario.id;
+        document.getElementById('user-nombre').value = usuario.nombre_completo;
+        document.getElementById('user-codigo').value = usuario.codigo_empleado;
+        document.getElementById('user-rol').value = usuario.rol;
+        document.getElementById('user-site').value = usuario.site || '';
+        document.getElementById('user-supervisor').value = usuario.supervisor_id || '';
+        document.getElementById('user-manager').value = usuario.manager_id || '';
+        document.getElementById('user-activo').checked = usuario.activo;
+        document.getElementById('user-force-pwd').checked = Boolean(usuario.requiere_cambio_password);
 
-                const autorizadas = Array.isArray(usuario.queues_autorizadas) ? usuario.queues_autorizadas : QUEUES_EVALUACION.map(q => q.canal);
-                chks.forEach(c => c.checked = autorizadas.includes(c.value));
+        const autorizadas = Array.isArray(usuario.queues_autorizadas) ? usuario.queues_autorizadas : QUEUES_EVALUACION.map(q => q.canal);
+        chks.forEach(c => c.checked = autorizadas.includes(c.value));
 
-                grupoCreds.classList.add('hidden');
-                inputCorreo.required = false;
-                inputPass.required = false;
-            } else {
-                document.getElementById('modal-user-titulo').textContent = 'Registrar Nuevo Usuario';
-                document.getElementById('edit-user-id').value = '';
-                document.getElementById('user-activo').checked = true;
-                document.getElementById('user-force-pwd').checked = true;
-                chks.forEach(c => c.checked = true);
+        grupoCreds.classList.add('hidden');
+        inputCorreo.required = false;
+        inputPass.required = false;
+        if (btnEliminarUser) btnEliminarUser.classList.remove('hidden');
+    } else {
+        document.getElementById('modal-user-titulo').textContent = 'Registrar Nuevo Usuario';
+        document.getElementById('edit-user-id').value = '';
+        document.getElementById('user-activo').checked = true;
+        document.getElementById('user-force-pwd').checked = true;
+        chks.forEach(c => c.checked = true);
 
-                grupoCreds.classList.remove('hidden');
-                inputCorreo.required = true;
-                inputPass.required = true;
-            }
-            document.getElementById('modal-usuario').classList.remove('hidden');
-        }
+        grupoCreds.classList.remove('hidden');
+        inputCorreo.required = true;
+        inputPass.required = true;
+        if (btnEliminarUser) btnEliminarUser.classList.add('hidden');
+    }
+    document.getElementById('modal-usuario').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+}
+
+async function eliminarUsuarioSeleccionado() {
+    const userId = document.getElementById('edit-user-id').value;
+    const nombreUsuario = document.getElementById('user-nombre').value;
+    if (!userId) return;
+
+    if (perfilActual && userId === perfilActual.id) {
+        alert('No puedes eliminar tu propio usuario mientras tienes la sesión iniciada.');
+        return;
+    }
+
+    const confirmado = confirm(`¿Estás seguro de que deseas eliminar permanentemente al usuario "${nombreUsuario}"? Esta acción no se puede deshacer.`);
+    if (!confirmado) return;
+
+    const btn = document.getElementById('btn-eliminar-usuario-modal');
+    btn.disabled = true;
+    btn.textContent = 'Eliminando...';
+
+    const { error } = await sb.from('usuarios').delete().eq('id', userId);
+
+    btn.disabled = false;
+    btn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> Eliminar Usuario';
+    if (window.lucide) lucide.createIcons();
+
+    if (error) {
+        alert('Error al eliminar usuario (verifica si tiene registros asociados o permisos RLS): ' + error.message);
+        return;
+    }
+
+    cerrarModalUsuario();
+    await cargarCatalogos();
+    alert(`Usuario "${nombreUsuario}" eliminado correctamente.`);
+}
 
         function cerrarModalUsuario() {
             document.getElementById('modal-usuario').classList.add('hidden');
@@ -4406,6 +4458,26 @@ await finalizarRastreoAuditoriaEvaluacion(true);
         <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
         <span id="toast-autoguardado-texto">Guardado automáticamente</span>
     </div>
+<div id="modal-validacion-campos" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-amber-300">
+        <div class="flex items-center gap-3 border-b border-slate-200 pb-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <i data-lucide="alert-circle" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 class="text-base font-bold text-slate-900">Campos Obligatorios Incompletos</h3>
+                <p class="text-xs text-slate-500">Para realizar el Guardado Final, completa lo siguiente:</p>
+            </div>
+        </div>
+        <ul id="lista-campos-faltantes" class="space-y-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3.5 mb-5 list-disc list-inside"></ul>
+        <div class="flex justify-end">
+            <button type="button" onclick="cerrarModalValidacionCampos()"
+                class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-sm transition">
+                Entendido, completar campos
+            </button>
+        </div>
+    </div>
+</div>
 
 </body>
 </html>
