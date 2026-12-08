@@ -901,6 +901,7 @@
                                     <th class="py-3 px-4">Colaborador</th>
                                     <th class="py-3 px-4">Rol</th>
                                     <th class="py-3 px-4">Pantalla / Actividad</th>
+                                    <th class="py-3 px-4">ID Eval #</th>
                                     <th class="py-3 px-4">Duplicado</th>
                                     <th class="py-3 px-4">Hora Inicio</th>
                                     <th class="py-3 px-4">Hora Fin</th>
@@ -2185,11 +2186,20 @@ if (!puedeCrearSesionCalibracion()) {
             localStorage.setItem('gama_active_user_id', userIdActivo);
         }
 
-        function iniciarOContinuarCronometro(nuevaVistaId, nombrePersonalizado = null, forzarReinicioCero = false) {
+        function obtenerNumeroEvaluacionDesdeEtiqueta(etiqueta) {
+            if (!etiqueta) return null;
+            const match = String(etiqueta).match(/#(\d+)/);
+            return match ? parseInt(match[1], 10) : null;
+        }
+
+        function iniciarOContinuarCronometro(nuevaVistaId, nombrePersonalizado = null, forzarReinicioCero = false, metaExtra = null) {
             if (!perfilActual) return;
             const keyStorage = getStorageKeyUsuario(perfilActual.id);
             const ahora = Date.now();
             const etiquetaVista = nombrePersonalizado || NOMBRES_PANTALLAS[nuevaVistaId] || nuevaVistaId;
+            const numEvalDetectado = (metaExtra && metaExtra.numeroEvaluacion)
+                ? Number(metaExtra.numeroEvaluacion)
+                : obtenerNumeroEvaluacionDesdeEtiqueta(etiquetaVista);
 
             if (forzarReinicioCero) localStorage.removeItem(keyStorage);
 
@@ -2199,12 +2209,14 @@ if (!puedeCrearSesionCalibracion()) {
                 actualizarUIContador(guardado.etiqueta, guardado.inicioTimestamp);
             } else {
                 if (!forzarReinicioCero && guardado && guardado.userId === perfilActual.id) {
-                    registrarTramoTiempo(guardado.etiqueta, guardado.inicioTimestamp, ahora);
+                    registrarTramoTiempo(guardado.etiqueta, guardado.inicioTimestamp, ahora, guardado);
                 }
                 const nuevoEstado = {
                     userId: perfilActual.id,
                     vista: nuevaVistaId,
                     etiqueta: etiquetaVista,
+                    numeroEvaluacion: numEvalDetectado,
+                    esCalibracion: Boolean(metaExtra?.esCalibracion),
                     inicioTimestamp: ahora
                 };
                 localStorage.setItem(keyStorage, JSON.stringify(nuevoEstado));
@@ -2228,25 +2240,42 @@ if (!puedeCrearSesionCalibracion()) {
             document.getElementById('timer-reloj-display').textContent = formatearSegundos(segTranscurridos);
         }
 
-        function esTramoDeTiempoMuerto(nombrePantalla) {
+        function esTramoDeTiempoMuerto(nombrePantalla, metaEstado = null) {
             if (!nombrePantalla) return true;
-            if (nombrePantalla.startsWith('Editando Eval #')) return false;
+            if (metaEstado?.esCalibracion || nombrePantalla.includes('Tiempo de calibración') || nombrePantalla.includes('Calibración')) {
+                return true;
+            }
+            if (nombrePantalla.includes('Trabajar en llamadas borradas') || nombrePantalla.startsWith('Eliminando Eval #')) {
+                return true;
+            }
+            if (nombrePantalla.startsWith('Editando Eval #') || nombrePantalla.startsWith('Creando Eval #')) {
+                return false;
+            }
             return true;
         }
 
-        async function registrarTramoTiempo(nombrePantalla, inicioMs, finMs) {
+        async function registrarTramoTiempo(nombrePantalla, inicioMs, finMs, metaEstado = null) {
             if (!perfilActual) return;
             const duracionSegundos = Math.max(1, Math.round((finMs - inicioMs) / 1000));
             const dupInfo = obtenerInfoDuplicadoActual();
             const fechaInicioIso = new Date(inicioMs).toISOString();
             const fechaFinIso = new Date(finMs).toISOString();
 
+            const numEval = metaEstado?.numeroEvaluacion || obtenerNumeroEvaluacionDesdeEtiqueta(nombrePantalla);
+            const esCalib = Boolean(metaEstado?.esCalibracion || (nombrePantalla && nombrePantalla.includes('Tiempo de calibración')));
+
+            let pantallaFinal = nombrePantalla;
+            if (esCalib && numEval && !pantallaFinal.includes('Tiempo de calibración')) {
+                pantallaFinal = `Tiempo de calibración (Eval #${numEval})`;
+            }
+
             const payload = {
                 usuario_id: perfilActual.id,
                 nombre_usuario: perfilActual.nombre_completo,
                 codigo_empleado: perfilActual.codigo_empleado,
                 rol: perfilActual.rol,
-                vista_pantalla: nombrePantalla,
+                vista_pantalla: pantallaFinal,
+                numero_evaluacion: numEval || null,
                 fecha_inicio: fechaInicioIso,
                 fecha_fin: fechaFinIso,
                 duracion_segundos: duracionSegundos,
@@ -2260,14 +2289,32 @@ if (!puedeCrearSesionCalibracion()) {
                 }
             });
 
-            if (esTramoDeTiempoMuerto(nombrePantalla)) {
+            if (esTramoDeTiempoMuerto(pantallaFinal, metaEstado)) {
+                let razonTM = `Navegación / ${pantallaFinal}`;
+                let comentarioTM = dupInfo.esDuplicado
+                    ? `Pestaña duplicada (${dupInfo.paginasAbiertas})`
+                    : 'Registro automático fuera de edición';
+
+                if (esCalib) {
+                    razonTM = 'Tiempo de calibración';
+                    comentarioTM = numEval
+                        ? `Edición/creación de calibración en Evaluación #${numEval}`
+                        : 'Actividad en sesión de calibración';
+                } else if (pantallaFinal.includes('Trabajar en llamadas borradas') || pantallaFinal.startsWith('Eliminando Eval #')) {
+                    razonTM = 'Trabajar en llamadas borradas';
+                    comentarioTM = numEval
+                        ? `Tiempo invertido en Evaluación #${numEval} eliminada`
+                        : 'Tiempo invertido en evaluación eliminada';
+                }
+
                 const payloadTiempoMuertoAuto = {
                     usuario_id: perfilActual.id,
                     codigo_empleado: perfilActual.codigo_empleado,
                     nombre_usuario: perfilActual.nombre_completo,
                     rol: perfilActual.rol,
-                    razon: `Navegación / ${nombrePantalla}`,
-                    comentarios: dupInfo.esDuplicado ? `Pestaña duplicada (${dupInfo.paginasAbiertas})` : 'Registro automático fuera de edición',
+                    razon: razonTM,
+                    numero_evaluacion: numEval || null,
+                    comentarios: comentarioTM,
                     duracion_segundos: duracionSegundos,
                     fecha_inicio: fechaInicioIso,
                     fecha_fin: fechaFinIso,
@@ -2715,7 +2762,7 @@ if (!puedeCrearSesionCalibracion()) {
             return query.eq('usuario_id', perfilActual.id);
         }
 
-        async function cargarRegistroTiempoMuerto() {
+       async function cargarRegistroTiempoMuerto() {
             let query = sb.from('tiempos_muertos').select('*');
             query = aplicarFiltroPermisosTiemposPorRol(query);
 
@@ -2733,6 +2780,9 @@ if (!puedeCrearSesionCalibracion()) {
                 const duracionSeg = Number(tm.duracion_segundos || 0);
                 const duracionTexto = duracionSeg > 0 ? formatearSegundos(duracionSeg) : 'Manual';
                 const esAuto = tm.origen_registro === 'Automático';
+                const badgeEval = tm.numero_evaluacion
+                    ? `<span class="ml-1.5 font-mono text-[11px] bg-slate-900 text-white px-2 py-0.5 rounded font-bold">#${tm.numero_evaluacion}</span>`
+                    : '';
 
                 return `
                     <tr class="hover:bg-slate-50">
@@ -2743,6 +2793,7 @@ if (!puedeCrearSesionCalibracion()) {
                             <span class="text-xs ${esAuto ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'} px-2.5 py-0.5 rounded-full font-bold">
                                 ${tm.razon}
                             </span>
+                            ${badgeEval}
                         </td>
                         <td class="py-2.5 px-4 font-mono font-bold text-rose-700">${duracionTexto}</td>
                         <td class="py-2.5 px-4 text-xs text-slate-700 whitespace-pre-line">${tm.comentarios || '-'}</td>
@@ -2767,7 +2818,7 @@ if (!puedeCrearSesionCalibracion()) {
             const lista = data || [];
 
             if (lista.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay registros de actividad disponibles para tu rol.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400 text-xs">No hay registros de actividad disponibles para tu rol.</td></tr>`;
                 return;
             }
 
@@ -2775,6 +2826,11 @@ if (!puedeCrearSesionCalibracion()) {
                 const dupBadge = t.es_duplicado
                     ? `<span class="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">Sí</span> <span class="text-[11px] text-slate-500 block mt-0.5">${t.paginas_abiertas_detalle || ''}</span>`
                     : `<span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-semibold">No</span>`;
+
+                const numEval = t.numero_evaluacion || obtenerNumeroEvaluacionDesdeEtiqueta(t.vista_pantalla);
+                const idEvalBadge = numEval
+                    ? `<span class="font-mono text-xs font-extrabold bg-blue-50 text-blue-800 border border-blue-200 px-2.5 py-0.5 rounded">#${numEval}</span>`
+                    : `<span class="text-xs text-slate-400">—</span>`;
 
                 const esTM = esTramoDeTiempoMuerto(t.vista_pantalla);
                 const etiquetaTM = esTM
@@ -2786,6 +2842,7 @@ if (!puedeCrearSesionCalibracion()) {
                         <td class="py-2.5 px-4 font-medium">${t.nombre_usuario} <span class="text-xs text-slate-400">(${t.codigo_empleado})</span></td>
                         <td class="py-2.5 px-4"><span class="text-xs bg-slate-100 px-2 py-0.5 rounded font-semibold">${t.rol}</span></td>
                         <td class="py-2.5 px-4 font-semibold text-blue-700">${t.vista_pantalla} ${etiquetaTM}</td>
+                        <td class="py-2.5 px-4">${idEvalBadge}</td>
                         <td class="py-2.5 px-4">${dupBadge}</td>
                         <td class="py-2.5 px-4 text-xs text-slate-500">${new Date(t.fecha_inicio).toLocaleTimeString()}</td>
                         <td class="py-2.5 px-4 text-xs text-slate-500">${new Date(t.fecha_fin).toLocaleTimeString()}</td>
@@ -3107,7 +3164,15 @@ if (!puedeCrearSesionCalibracion()) {
             document.getElementById('eval-feedback').value = evalObj.feedback_texto || '';
 
             renderizarRubrica(evalObj.selecciones_criterios || []);
-            iniciarOContinuarCronometro('tab-nueva-eval', `Editando Eval #${evalObj.numero_evaluacion}`);
+            const esCalibActual = Boolean(evalObj.es_calibracion);
+            const etiquetaCronometro = esCalibActual
+                ? `Tiempo de calibración (Eval #${evalObj.numero_evaluacion})`
+                : `Editando Eval #${evalObj.numero_evaluacion}`;
+
+            iniciarOContinuarCronometro('tab-nueva-eval', etiquetaCronometro, false, {
+                numeroEvaluacion: evalObj.numero_evaluacion,
+                esCalibracion: esCalibActual
+            });
             iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
             window.scrollTo(0, 0);
 
@@ -3603,9 +3668,31 @@ async function procesarGuardadoEvaluacion(estadoDestino) {
             }
         }
 
-        function abrirModalEliminar(ev) {
-            iniciarOContinuarCronometro(tabActualId, `Eliminando Eval #${ev.numero_evaluacion}`);
-            contextoBorradoActivo = { ev: ev, inicioBorradoMs: Date.now() };
+       function abrirModalEliminar(ev) {
+            const keyStorage = getStorageKeyUsuario(perfilActual.id);
+            const estadoPrevio = JSON.parse(localStorage.getItem(keyStorage) || 'null');
+
+            let inicioEdicionPrevioMs = null;
+            if (
+                estadoPrevio &&
+                estadoPrevio.userId === perfilActual.id &&
+                Number(estadoPrevio.numeroEvaluacion) === Number(ev.numero_evaluacion)
+            ) {
+                inicioEdicionPrevioMs = estadoPrevio.inicioTimestamp;
+            }
+
+            iniciarOContinuarCronometro(
+                tabActualId,
+                `Trabajar en llamadas borradas (Eval #${ev.numero_evaluacion})`,
+                false,
+                { numeroEvaluacion: ev.numero_evaluacion, esCalibracion: false }
+            );
+
+            contextoBorradoActivo = {
+                ev: ev,
+                inicioBorradoMs: Date.now(),
+                inicioEdicionPrevioMs: inicioEdicionPrevioMs
+            };
 
             document.getElementById('form-eliminar-eval').reset();
             document.getElementById('del-eval-uuid').value = ev.id;
@@ -3718,7 +3805,52 @@ async function procesarGuardadoEvaluacion(estadoDestino) {
             btn.textContent = 'Procesando...';
 
             const evalOriginal = contextoBorradoActivo.ev;
-            const duracionBorradoSeg = Math.max(1, Math.round((Date.now() - contextoBorradoActivo.inicioBorradoMs) / 1000));
+            const ahoraMs = Date.now();
+            const duracionBorradoSeg = Math.max(1, Math.round((ahoraMs - contextoBorradoActivo.inicioBorradoMs) / 1000));
+
+            const { data: tramosEdicionPrevios } = await sb
+                .from('tiempos_actividad_pantalla')
+                .select('*')
+                .eq('usuario_id', perfilActual.id)
+                .eq('numero_evaluacion', evalOriginal.numero_evaluacion);
+
+            if (tramosEdicionPrevios && tramosEdicionPrevios.length > 0) {
+                await sb
+                    .from('tiempos_actividad_pantalla')
+                    .update({
+                        vista_pantalla: `Trabajar en llamadas borradas (Eval #${evalOriginal.numero_evaluacion})`
+                    })
+                    .eq('usuario_id', perfilActual.id)
+                    .eq('numero_evaluacion', evalOriginal.numero_evaluacion);
+
+                const registrosTM = tramosEdicionPrevios.map(tramo => ({
+                    usuario_id: perfilActual.id,
+                    codigo_empleado: perfilActual.codigo_empleado,
+                    nombre_usuario: perfilActual.nombre_completo,
+                    rol: perfilActual.rol,
+                    razon: 'Trabajar en llamadas borradas',
+                    numero_evaluacion: evalOriginal.numero_evaluacion,
+                    comentarios: `Tiempo transcurrido en modo edición de Evaluación #${evalOriginal.numero_evaluacion} (Eliminada: ${contextoBorradoActivo.motivo})`,
+                    duracion_segundos: tramo.duracion_segundos,
+                    fecha_inicio: tramo.fecha_inicio,
+                    fecha_fin: tramo.fecha_fin,
+                    origen_registro: 'Automático'
+                }));
+
+                await sb.from('tiempos_muertos').insert(registrosTM);
+            }
+
+            const keyStorage = getStorageKeyUsuario(perfilActual.id);
+            const estadoActual = JSON.parse(localStorage.getItem(keyStorage) || 'null');
+            if (estadoActual && estadoActual.userId === perfilActual.id) {
+                await registrarTramoTiempo(
+                    `Trabajar en llamadas borradas (Eval #${evalOriginal.numero_evaluacion})`,
+                    estadoActual.inicioTimestamp,
+                    ahoraMs,
+                    { numeroEvaluacion: evalOriginal.numero_evaluacion, esCalibracion: false }
+                );
+                localStorage.removeItem(keyStorage);
+            }
 
             let screenshotEvaluacionBase64 = null;
             try {
@@ -3756,9 +3888,10 @@ async function procesarGuardadoEvaluacion(estadoDestino) {
             btn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> Sí, Borrar Evaluación y Enviar Imagen';
             document.getElementById('modal-confirmar-imagen-borrado').classList.add('hidden');
             contextoBorradoActivo = null;
-            iniciarOContinuarCronometro(tabActualId);
-            alert(`Evaluación #${evalOriginal.numero_evaluacion} eliminada y notificada a ${EMAIL_AUDITORIA_BORRADO}.`);
+            iniciarOContinuarCronometro(tabActualId, null, true);
+            alert(`Evaluación #${evalOriginal.numero_evaluacion} eliminada, tiempos reclasificados como "Trabajar en llamadas borradas" y notificada a ${EMAIL_AUDITORIA_BORRADO}.`);
             await cargarEvaluaciones();
+            await refrescarTablasTiempos();
         }
 
         async function cargarEvaluaciones() {
