@@ -2443,201 +2443,279 @@ function limpiarContextoCalibracion() {
     renderizarQueuesCalibracion();
 }
 
-async function resetearSesionCalibracionDesdeCero() {
-    if (!puedeGestionarYModificarCalibracion()) {
-        alert('Acceso denegado: Únicamente Manager, Administrador, Supervisor QA y Cliente pueden resetear la sesión de calibración.');
-        return;
-    }
-
-    await cargarEvaluaciones();
-    const calibracionesExistentes = evaluacionesCache.filter(ev => Boolean(ev.es_calibracion));
-
-    if (calibracionesExistentes.length === 0) {
-        alert('No hay evaluaciones de calibración creadas actualmente para resetear.');
-        return;
-    }
-
-    let modalEl = document.getElementById('modal-seleccionar-reset-calib');
-    if (!modalEl) {
-        modalEl = document.createElement('div');
-        modalEl.id = 'modal-seleccionar-reset-calib';
-        modalEl.className = 'fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4';
-        modalEl.innerHTML = `
-            <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-red-200 space-y-4">
-                <div class="flex items-center justify-between border-b border-slate-200 pb-3">
-                    <div class="flex items-center gap-2.5 text-red-700">
-                        <div class="w-9 h-9 rounded-lg bg-red-100 flex items-center justify-center">
-                            <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+function mostrarPopUpAvisoCalibracion(titulo, mensaje, tipo = 'warning') {
+            let modalEl = document.getElementById('modal-aviso-calibracion-sistema');
+            if (!modalEl) {
+                modalEl = document.createElement('div');
+                modalEl.id = 'modal-aviso-calibracion-sistema';
+                modalEl.className = 'fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4';
+                modalEl.innerHTML = `
+                    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-purple-200 space-y-4">
+                        <div class="flex items-start gap-3 border-b border-slate-200 pb-3">
+                            <div id="aviso-calib-icon-box" class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"></div>
+                            <div class="flex-1">
+                                <h3 id="aviso-calib-titulo" class="text-base font-bold text-slate-900"></h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Control de Sesión de Calibración</p>
+                            </div>
+                            <button type="button" onclick="document.getElementById('modal-aviso-calibracion-sistema').classList.add('hidden')" class="text-slate-400 hover:text-slate-700">
+                                <i data-lucide="x" class="w-5 h-5"></i>
+                            </button>
                         </div>
-                        <div>
-                            <h3 class="text-base font-bold text-slate-900">Resetear Calibración desde Cero</h3>
-                            <p class="text-xs text-slate-500">Selecciona la calibración creada que deseas resetear</p>
+                        <div id="aviso-calib-mensaje" class="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-4"></div>
+                        <div class="flex justify-end pt-2">
+                            <button type="button" onclick="document.getElementById('modal-aviso-calibracion-sistema').classList.add('hidden')"
+                                class="px-5 py-2.5 bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold rounded-xl shadow-sm transition">
+                                Entendido
+                            </button>
                         </div>
                     </div>
-                    <button type="button" onclick="cerrarModalResetCalibracion()" class="text-slate-400 hover:text-slate-700">
-                        <i data-lucide="x" class="w-5 h-5"></i>
-                    </button>
-                </div>
+                `;
+                document.body.appendChild(modalEl);
+            }
 
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1.5">Listado de Calibraciones Creadas *</label>
-                    <select id="select-calib-para-resetear" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium focus:ring-2 focus:ring-red-500 outline-none"></select>
-                </div>
+            const iconBox = document.getElementById('aviso-calib-icon-box');
+            if (tipo === 'info') {
+                iconBox.className = 'w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0';
+                iconBox.innerHTML = '<i data-lucide="info" class="w-5 h-5"></i>';
+            } else {
+                iconBox.className = 'w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0';
+                iconBox.innerHTML = '<i data-lucide="alert-triangle" class="w-5 h-5"></i>';
+            }
 
-                <div id="detalle-calib-reset-preview" class="bg-red-50/70 border border-red-200 rounded-xl p-3 text-xs text-red-900"></div>
-
-                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                    <button type="button" onclick="cerrarModalResetCalibracion()" class="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                        Cancelar
-                    </button>
-                    <button type="button" id="btn-confirmar-reset-calib-seleccionada" onclick="ejecutarResetCalibracionSeleccionada()"
-                        class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5">
-                        <i data-lucide="trash-2" class="w-4 h-4"></i> Confirmar Reseteo
-                    </button>
-                </div>
-            </div>
-        `;
-        document.body.appendChild(modalEl);
-    }
-
-    const selectEl = document.getElementById('select-calib-para-resetear');
-    selectEl.innerHTML = calibracionesExistentes.map(ev => {
-        const tipoEtiqueta = obtenerEtiquetaTipoCalibracion(ev);
-        const creador = ev.qa?.nombre_completo || 'Sin asignar';
-        const estadoTxt = ev.estado === 'finalizada' ? 'Finalizada' : (ev.estado === 'borrador' ? 'Borrador' : 'Iniciada');
-        return `<option value="${ev.id}">#${ev.numero_evaluacion} · ${tipoEtiqueta} · Creador: ${creador} (${estadoTxt})</option>`;
-    }).join('');
-
-    const actualizarPreviewReset = () => {
-        const idSel = selectEl.value;
-        const evObj = calibracionesExistentes.find(e => String(e.id) === String(idSel));
-        const prevEl = document.getElementById('detalle-calib-reset-preview');
-        if (evObj && prevEl) {
-            const agInfo = obtenerDatosAgenteDeEvaluacion(evObj);
-            prevEl.innerHTML = `Se eliminará el registro de calibración <strong>#${evObj.numero_evaluacion}</strong> (${obtenerEtiquetaTipoCalibracion(evObj)}) del evaluado <strong>${agInfo.nombre}</strong> y se limpiará la sesión activa para iniciar desde cero.`;
-        }
-    };
-
-    selectEl.onchange = actualizarPreviewReset;
-    actualizarPreviewReset();
-
-    modalEl.classList.remove('hidden');
-    if (window.lucide) lucide.createIcons();
-}
-
-function cerrarModalResetCalibracion() {
-    const modalEl = document.getElementById('modal-seleccionar-reset-calib');
-    if (modalEl) modalEl.classList.add('hidden');
-}
-
-async function ejecutarResetCalibracionSeleccionada() {
-    const selectEl = document.getElementById('select-calib-para-resetear');
-    const evalId = selectEl?.value;
-    if (!evalId) return;
-
-    const evSeleccionada = evaluacionesCache.find(ev => String(ev.id) === String(evalId));
-    if (!evSeleccionada) return;
-
-    if (!confirm(`¿Confirmas que deseas resetear desde cero la Calibración #${evSeleccionada.numero_evaluacion}?\n\nEsta acción eliminará el registro seleccionado.`)) {
-        return;
-    }
-
-    const btnConfirmar = document.getElementById('btn-confirmar-reset-calib-seleccionada');
-    if (btnConfirmar) {
-        btnConfirmar.disabled = true;
-        btnConfirmar.textContent = 'Reseteando...';
-    }
-
-    try {
-        const { error } = await sb.from('evaluaciones').delete().eq('id', evSeleccionada.id);
-        if (error) {
-            alert('Error al resetear la calibración: ' + error.message);
-            return;
+            document.getElementById('aviso-calib-titulo').textContent = titulo;
+            document.getElementById('aviso-calib-mensaje').innerHTML = mensaje;
+            modalEl.classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
         }
 
-        if (sesionCalibracionActiva && Number(sesionCalibracionActiva.numero_evaluacion) === Number(evSeleccionada.numero_evaluacion)) {
+        async function resetearSesionCalibracionDesdeCero() {
+            if (!puedeGestionarYModificarCalibracion()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Denegado',
+                    'Únicamente Manager, Administrador, Supervisor QA y Cliente pueden resetear o actualizar la sesión de calibración.',
+                    'warning'
+                );
+                return;
+            }
+
+            if (!sesionCalibracionActiva) {
+                mostrarPopUpAvisoCalibracion(
+                    'Sin Sesión Activa',
+                    'No hay ninguna sesión de calibración creada o cargada actualmente para actualizar o eliminar.',
+                    'warning'
+                );
+                return;
+            }
+
+            let modalEl = document.getElementById('modal-seleccionar-reset-calib');
+            if (!modalEl) {
+                modalEl = document.createElement('div');
+                modalEl.id = 'modal-seleccionar-reset-calib';
+                modalEl.className = 'fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4';
+                modalEl.innerHTML = `
+                    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-purple-200 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <div class="flex items-center gap-2.5 text-purple-800">
+                                <div class="w-9 h-9 rounded-lg bg-purple-100 flex items-center justify-center">
+                                    <i data-lucide="sliders" class="w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <h3 class="text-base font-bold text-slate-900">Gestionar Sesión de Calibración</h3>
+                                    <p class="text-xs text-slate-500">Actualiza o elimina la sesión creada actualmente</p>
+                                </div>
+                            </div>
+                            <button type="button" onclick="cerrarModalResetCalibracion()" class="text-slate-400 hover:text-slate-700">
+                                <i data-lucide="x" class="w-5 h-5"></i>
+                            </button>
+                        </div>
+
+                        <div id="detalle-calib-reset-preview" class="bg-purple-50/70 border border-purple-200 rounded-xl p-4 text-xs text-slate-800 space-y-1.5"></div>
+
+                        <div class="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-200">
+                            <button type="button" onclick="cerrarModalResetCalibracion()"
+                                class="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                Cancelar
+                            </button>
+                            <button type="button" onclick="irAActualizarSesionCalibracion()"
+                                class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Actualizar Sesión
+                            </button>
+                            <button type="button" id="btn-confirmar-reset-calib-seleccionada" onclick="ejecutarResetCalibracionSeleccionada()"
+                                class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Eliminar Sesión
+                            </button>
+                        </div>
+                    </div>
+                `;
+                document.body.appendChild(modalEl);
+            }
+
+            const prevEl = document.getElementById('detalle-calib-reset-preview');
+            if (prevEl) {
+                prevEl.innerHTML = `
+                    <p><span class="text-slate-500">Evaluación Base:</span> <strong class="font-mono text-purple-900">#${sesionCalibracionActiva.numero_evaluacion}</strong></p>
+                    <p><span class="text-slate-500">Líder Asignado:</span> <strong>${sesionCalibracionActiva.lider}</strong></p>
+                    <p><span class="text-slate-500">Agente / Evaluado:</span> <strong>${sesionCalibracionActiva.agenteNombre}</strong></p>
+                    <p><span class="text-slate-500">Campaña / Form:</span> <strong>${sesionCalibracionActiva.skillNombre} · ${sesionCalibracionActiva.formNombre}</strong></p>
+                `;
+            }
+
+            modalEl.classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function cerrarModalResetCalibracion() {
+            const modalEl = document.getElementById('modal-seleccionar-reset-calib');
+            if (modalEl) modalEl.classList.add('hidden');
+        }
+
+        function irAActualizarSesionCalibracion() {
+            cerrarModalResetCalibracion();
+            if (!sesionCalibracionActiva) return;
+            cambiarSubtabCalibracion('crear');
+            const selLider = document.getElementById('calib-select-lider');
+            const inpNum = document.getElementById('calib-input-num-eval');
+            if (selLider) selLider.value = sesionCalibracionActiva.lider || '';
+            if (inpNum) inpNum.value = sesionCalibracionActiva.numero_evaluacion || '';
+        }
+
+        async function ejecutarResetCalibracionSeleccionada() {
+            if (!sesionCalibracionActiva) return;
+
+            const numEvalSesion = sesionCalibracionActiva.numero_evaluacion;
+            if (!confirm(`¿Confirmas que deseas eliminar la sesión de calibración creada (Ref Eval #${numEvalSesion}) para iniciar desde cero?`)) {
+                return;
+            }
+
             sesionCalibracionActiva = null;
+            esEdicionCalibracionActiva = false;
+
             const selLider = document.getElementById('calib-select-lider');
             const inpNum = document.getElementById('calib-input-num-eval');
             if (selLider) selLider.value = '';
             if (inpNum) inpNum.value = '';
             document.getElementById('calib-preview-card')?.classList.add('hidden');
+
+            cerrarModalResetCalibracion();
+            renderizarQueuesCalibracion();
+            mostrarPopUpAvisoCalibracion(
+                'Sesión Eliminada',
+                `La sesión de calibración (Ref Eval <strong>#${numEvalSesion}</strong>) ha sido eliminada y reseteada desde cero.`,
+                'info'
+            );
         }
 
-        esEdicionCalibracionActiva = false;
-        cerrarModalResetCalibracion();
+        function renderizarQueuesCalibracion() {
+            const grid = document.getElementById('grid-queues-calibracion');
+            if (!grid) return;
+            grid.innerHTML = '';
 
-        await cargarEvaluaciones();
-        renderizarQueuesCalibracion();
-        renderizarListaMisCalibraciones();
-        alert(`La calibración #${evSeleccionada.numero_evaluacion} ha sido reseteada desde cero correctamente.`);
-    } finally {
-        if (btnConfirmar) {
-            btnConfirmar.disabled = false;
-            btnConfirmar.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i> Confirmar Reseteo';
+            const banner = document.getElementById('calib-queues-banner-info');
+            const btnLimpiar = document.getElementById('btn-limpiar-calib-ctx');
+            const btnResetear = document.getElementById('btn-resetear-sesion-calib');
+            const esGestorCalib = puedeGestionarYModificarCalibracion();
+
+            if (btnResetear) {
+                btnResetear.classList.toggle('hidden', !esGestorCalib);
+            }
+
+            if (sesionCalibracionActiva) {
+                banner.innerHTML = `Precargada Eval <strong>#${sesionCalibracionActiva.numero_evaluacion}</strong> · Agente: <strong>${sesionCalibracionActiva.agenteNombre}</strong> · Líder: <strong>${sesionCalibracionActiva.lider}</strong>`;
+                btnLimpiar.classList.remove('hidden');
+            } else {
+                banner.textContent = 'Ninguna evaluación precargada aún. Puedes cargar una en "Crear Sesión de Calibración" o iniciar en blanco.';
+                btnLimpiar.classList.add('hidden');
+            }
+
+            actualizarPanelJerarquiaCalibracion();
+
+            QUEUES_CALIBRACION.forEach(cat => {
+                const linksHtml = cat.subcategorias.map(sub => {
+                    const esTL = sub.includes('TL');
+                    return `<button type="button" onclick="iniciarCalibracionDesdeQueue('${cat.canal}', '${sub}')"
+                        class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${esTL ? 'bg-fuchsia-100/80 text-fuchsia-900 border-fuchsia-300 hover:bg-fuchsia-700' : 'bg-white text-purple-900 border-purple-200 hover:bg-purple-700'} hover:text-white border transition flex items-center justify-between group shadow-2xs">
+                        <span>${sub}</span>
+                        <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-purple-400 group-hover:text-white"></i>
+                    </button>`;
+                }).join('');
+
+                grid.innerHTML += `
+                    <div class="bg-purple-50/75 rounded-2xl border-2 border-purple-200 p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center gap-3 mb-4">
+                                <div class="w-10 h-10 rounded-xl bg-purple-200/80 text-purple-800 flex items-center justify-center">
+                                    <i data-lucide="${cat.icono}" class="w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-purple-950 text-sm">${cat.titulo}</h3>
+                                    <span class="text-[10px] font-bold uppercase tracking-wider text-purple-600">Calibración</span>
+                                </div>
+                            </div>
+                            <div class="space-y-2">${linksHtml}</div>
+                        </div>
+                    </div>`;
+            });
             if (window.lucide) lucide.createIcons();
         }
-    }
-}
-
-function renderizarQueuesCalibracion() {
-    const grid = document.getElementById('grid-queues-calibracion');
-    if (!grid) return;
-    grid.innerHTML = '';
-
-    const banner = document.getElementById('calib-queues-banner-info');
-    const btnLimpiar = document.getElementById('btn-limpiar-calib-ctx');
-    const btnResetear = document.getElementById('btn-resetear-sesion-calib');
-    const esGestorCalib = puedeGestionarYModificarCalibracion();
-
-    if (btnResetear) {
-        btnResetear.classList.toggle('hidden', !esGestorCalib);
-    }
-
-    if (sesionCalibracionActiva) {
-        banner.innerHTML = `Precargada Eval <strong>#${sesionCalibracionActiva.numero_evaluacion}</strong> · Agente: <strong>${sesionCalibracionActiva.agenteNombre}</strong> · Líder: <strong>${sesionCalibracionActiva.lider}</strong>`;
-        btnLimpiar.classList.remove('hidden');
-    } else {
-        banner.textContent = 'Ninguna evaluación precargada aún. Puedes cargar una en "Crear Sesión de Calibración" o iniciar en blanco.';
-        btnLimpiar.classList.add('hidden');
-    }
-
-    actualizarPanelJerarquiaCalibracion();
-
-    QUEUES_CALIBRACION.forEach(cat => {
-        const linksHtml = cat.subcategorias.map(sub => {
-            const esTL = sub.includes('TL');
-            return `<button type="button" onclick="iniciarCalibracionDesdeQueue('${cat.canal}', '${sub}')"
-                class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${esTL ? 'bg-fuchsia-100/80 text-fuchsia-900 border-fuchsia-300 hover:bg-fuchsia-700' : 'bg-white text-purple-900 border-purple-200 hover:bg-purple-700'} hover:text-white border transition flex items-center justify-between group shadow-2xs">
-                <span>${sub}</span>
-                <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-purple-400 group-hover:text-white"></i>
-            </button>`;
-        }).join('');
-
-        grid.innerHTML += `
-            <div class="bg-purple-50/75 rounded-2xl border-2 border-purple-200 p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
-                <div>
-                    <div class="flex items-center gap-3 mb-4">
-                        <div class="w-10 h-10 rounded-xl bg-purple-200/80 text-purple-800 flex items-center justify-center">
-                            <i data-lucide="${cat.icono}" class="w-5 h-5"></i>
-                        </div>
-                        <div>
-                            <h3 class="font-bold text-purple-950 text-sm">${cat.titulo}</h3>
-                            <span class="text-[10px] font-bold uppercase tracking-wider text-purple-600">Calibración</span>
-                        </div>
-                    </div>
-                    <div class="space-y-2">${linksHtml}</div>
-                </div>
-            </div>`;
-    });
-    if (window.lucide) lucide.createIcons();
-}
 
         async function iniciarCalibracionDesdeQueue(canal, subtipo) {
-if (!puedeCrearSesionCalibracion()) {
-             alert(`Acceso denegado: El rol "${perfilActual?.rol}" no está autorizado para crear nuevas sesiones de calibración.`);
-             return;
-         }
+            if (!puedeCrearSesionCalibracion()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Denegado',
+                    `El rol <strong>${perfilActual?.rol || 'Actual'}</strong> no está autorizado para crear nuevas sesiones de calibración.`,
+                    'warning'
+                );
+                return;
+            }
+
+            if (!sesionCalibracionActiva) {
+                mostrarPopUpAvisoCalibracion(
+                    'Calibración No Habilitada',
+                    `No hay ninguna sesión de calibración cargada para la Queue <strong>${canal}</strong>.<br><br>Dirígete a <strong>"Crear Sesión de Calibración"</strong> para cargar primero la evaluación de referencia.`,
+                    'warning'
+                );
+                return;
+            }
+
+            await cargarEvaluaciones();
+
+            const evalBase = evaluacionesCache.find(e =>
+                String(e.id) === String(sesionCalibracionActiva.id_original) ||
+                Number(e.numero_evaluacion) === Number(sesionCalibracionActiva.numero_evaluacion)
+            );
+            const canalHabilitado = (evalBase?.canal || '').trim();
+
+            if (canalHabilitado && canalHabilitado.toLowerCase() !== canal.toLowerCase()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Queue No Habilitada',
+                    `No hay calibración habilitada para la Queue <strong>${canal}</strong>.<br><br>La sesión cargada actualmente (Ref Eval <strong>#${sesionCalibracionActiva.numero_evaluacion}</strong>) corresponde únicamente a la Queue <strong>${canalHabilitado}</strong>.`,
+                    'warning'
+                );
+                return;
+            }
+
+            const refTag = `Ref Eval #${sesionCalibracionActiva.numero_evaluacion}`;
+            const calibracionYaCreada = evaluacionesCache.find(ev =>
+                Boolean(ev.es_calibracion) &&
+                (
+                    (ev.hallazgo_causa_raiz && ev.hallazgo_causa_raiz.includes(refTag)) ||
+                    (
+                        sesionCalibracionActiva.id_interaccion_audio &&
+                        ev.id_interaccion_audio === sesionCalibracionActiva.id_interaccion_audio &&
+                        (ev.canal || '').toLowerCase() === canal.toLowerCase()
+                    )
+                )
+            );
+
+            if (calibracionYaCreada) {
+                mostrarPopUpAvisoCalibracion(
+                    'Evaluación de Calibración Ya Generada',
+                    `Ya existe una evaluación de calibración creada para esta sesión (Ref Eval <strong>#${sesionCalibracionActiva.numero_evaluacion}</strong>) y no se permite generar más.<br><br>Evaluación de calibración generada: <strong class="font-mono text-purple-800 text-base">#${calibracionYaCreada.numero_evaluacion}</strong> (${calibracionYaCreada.canal} · ${calibracionYaCreada.subtipo_evaluacion || 'Calibración'}).`,
+                    'info'
+                );
+                return;
+            }
+
             const { data: { user }, error: authErr } = await sb.auth.getUser();
             if (authErr || !user) {
                 alert('Tu sesión ha expirado. Por favor vuelve a iniciar sesión.');
@@ -2645,7 +2723,7 @@ if (!puedeCrearSesionCalibracion()) {
             }
 
             const ahoraIso = new Date().toISOString();
-            const defaultFormId = (sesionCalibracionActiva?.formulario_id) || (rubricasCache.length > 0 ? rubricasCache[0].id : null);
+            const defaultFormId = (sesionCalibracionActiva.formulario_id) || (rubricasCache.length > 0 ? rubricasCache[0].id : null);
 
             const datosIniciales = {
                 qa_id: user.id,
@@ -2658,17 +2736,15 @@ if (!puedeCrearSesionCalibracion()) {
                 selecciones_criterios: [],
                 puntaje_ponderado: 100,
                 falla_critica: false,
-                calificacion_final: 100
+                calificacion_final: 100,
+                skill_id: sesionCalibracionActiva.skill_id || null,
+                id_interaccion_audio: sesionCalibracionActiva.id_interaccion_audio || null,
+                fecha_interaccion: sesionCalibracionActiva.fecha_interaccion || null,
+                hallazgo_causa_raiz: `Sesión de Calibración (Ref Eval #${sesionCalibracionActiva.numero_evaluacion}) · Líder: ${sesionCalibracionActiva.lider}`
             };
 
-            if (sesionCalibracionActiva) {
-                datosIniciales.skill_id = sesionCalibracionActiva.skill_id || null;
-                datosIniciales.id_interaccion_audio = sesionCalibracionActiva.id_interaccion_audio || null;
-                datosIniciales.fecha_interaccion = sesionCalibracionActiva.fecha_interaccion || null;
-                if (sesionCalibracionActiva.rosterCod) {
-                    datosIniciales.evidencia_url_o_texto = `ROSTER:${sesionCalibracionActiva.rosterCod} | ${sesionCalibracionActiva.agenteNombre} | ${sesionCalibracionActiva.lideresText} | ${sesionCalibracionActiva.codigoSiteText}`;
-                }
-                datosIniciales.hallazgo_causa_raiz = `Sesión de Calibración (Ref Eval #${sesionCalibracionActiva.numero_evaluacion}) · Líder: ${sesionCalibracionActiva.lider}`;
+            if (sesionCalibracionActiva.rosterCod) {
+                datosIniciales.evidencia_url_o_texto = `ROSTER:${sesionCalibracionActiva.rosterCod} | ${sesionCalibracionActiva.agenteNombre} | ${sesionCalibracionActiva.lideresText} | ${sesionCalibracionActiva.codigoSiteText}`;
             }
 
             const { data: nuevaEval, error } = await sb.from('evaluaciones')
