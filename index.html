@@ -1615,58 +1615,106 @@
          'QA Nivel 12'
      ];
 
-     function puedeCrearSesionCalibracion() {
-         if (!perfilActual) return false;
-         const rolPermitido = ROLES_AUTORIZADOS_CREAR_CALIBRACION.includes(perfilActual.rol);
-         const queuesAuth = Array.isArray(perfilActual.queues_autorizadas) ? perfilActual.queues_autorizadas : [];
-         const permisoExplicito = queuesAuth.includes('Calibracion::Crear') || queuesAuth.includes('ALL');
-         return rolPermitido || permisoExplicito;
-     }
+function obtenerInvitacionesCalibracionParaUsuarioActual() {
+            if (!perfilActual) return [];
+            const correoActual = (perfilActual.correo || '').trim().toLowerCase();
+            const nombreActual = (perfilActual.nombre_completo || '').trim().toLowerCase();
 
-     function inicializarVistaCalibracion() {
-         const autorizadoCrear = puedeCrearSesionCalibracion();
+            return convocatoriasCalibracionCache.filter(conv => {
+                const listaInv = Array.isArray(conv.destinatarios) ? conv.destinatarios : [];
+                return listaInv.some(inv =>
+                    (inv.correo && inv.correo.trim().toLowerCase() === correoActual) ||
+                    (inv.nombre && inv.nombre.trim().toLowerCase() === nombreActual)
+                );
+            });
+        }
 
-         const btnCrear = document.getElementById('btn-subtab-calib-crear');
-         const btnInvitacion = document.getElementById('btn-subtab-calib-invitacion');
-         if (btnCrear) btnCrear.classList.toggle('hidden', !autorizadoCrear);
-         if (btnInvitacion) btnInvitacion.classList.toggle('hidden', !autorizadoCrear);
+        function esQAInvitadoASesion(numeroEvaluacion = null) {
+            if (!perfilActual || !esRolQA()) return false;
+            const invitaciones = obtenerInvitacionesCalibracionParaUsuarioActual();
+            if (invitaciones.length === 0) return false;
+            if (numeroEvaluacion === null || numeroEvaluacion === undefined) return true;
+            return invitaciones.some(inv => Number(inv.numero_evaluacion) === Number(numeroEvaluacion));
+        }
 
-         if (autorizadoCrear) {
-             poblarSelectorLideresCalibracion();
-             poblarSelectoresInvitacionCalibracion();
-             renderizarTablaSesionesEnlistadas();
-         }
+        function puedeCrearSesionCalibracion() {
+            if (!perfilActual) return false;
+            const rolPermitido = ROLES_AUTORIZADOS_CREAR_CALIBRACION.includes(perfilActual.rol);
+            const queuesAuth = Array.isArray(perfilActual.queues_autorizadas) ? perfilActual.queues_autorizadas : [];
+            const permisoExplicito = queuesAuth.includes('Calibracion::Crear') || queuesAuth.includes('ALL');
+            return rolPermitido || permisoExplicito;
+        }
 
-         renderizarListaMisCalibraciones();
-         renderizarQueuesCalibracion();
-         cambiarSubtabCalibracion('ver');
-         if (window.lucide) lucide.createIcons();
-     }
+        function puedeAccederYUsarQueuesCalibracion() {
+            if (!perfilActual) return false;
+            if (puedeGestionarYModificarCalibracion() || puedeCrearSesionCalibracion()) return true;
+            if (esRolQA()) {
+                return obtenerInvitacionesCalibracionParaUsuarioActual().length > 0;
+            }
+            return false;
+        }
 
-     function cambiarSubtabCalibracion(subtab) {
-         if ((subtab === 'crear' || subtab === 'invitacion') && !puedeCrearSesionCalibracion()) {
-             alert(`Tu rol (${perfilActual?.rol || 'Actual'}) no cuenta con permisos autorizados para crear sesiones de calibración.`);
-             return;
-         }
+        function inicializarVistaCalibracion() {
+            const autorizadoCrear = puedeCrearSesionCalibracion();
+            const autorizadoQueues = puedeAccederYUsarQueuesCalibracion();
 
-         const subtabs = ['ver', 'crear', 'queues', 'invitacion'];
-         subtabs.forEach(s => {
-             const panel = document.getElementById(`subtab-calib-${s}`);
-             const btn = document.getElementById(`btn-subtab-calib-${s}`);
-             const activo = (s === subtab);
-             if (panel) panel.classList.toggle('hidden', !activo);
-             if (btn && !btn.classList.contains('hidden')) {
-                 btn.className = activo
-                     ? 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-700 text-white shadow-sm transition flex items-center gap-1.5'
-                     : 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 transition flex items-center gap-1.5';
-             }
-         });
+            const btnCrear = document.getElementById('btn-subtab-calib-crear');
+            const btnInvitacion = document.getElementById('btn-subtab-calib-invitacion');
+            const btnQueues = document.getElementById('btn-subtab-calib-queues');
 
-         if (subtab === 'ver') renderizarListaMisCalibraciones();
-         if (subtab === 'queues') renderizarQueuesCalibracion();
-         if (subtab === 'invitacion' && puedeCrearSesionCalibracion()) poblarSelectoresInvitacionCalibracion();
-         if (window.lucide) lucide.createIcons();
-     }
+            if (btnCrear) btnCrear.classList.toggle('hidden', !autorizadoCrear);
+            if (btnInvitacion) btnInvitacion.classList.toggle('hidden', !autorizadoCrear);
+            if (btnQueues) btnQueues.classList.toggle('hidden', !autorizadoQueues);
+
+            if (autorizadoCrear) {
+                poblarSelectorLideresCalibracion();
+                poblarSelectoresInvitacionCalibracion();
+                renderizarTablaSesionesEnlistadas();
+            }
+
+            renderizarListaMisCalibraciones();
+            renderizarQueuesCalibracion();
+            cambiarSubtabCalibracion('ver');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function cambiarSubtabCalibracion(subtab) {
+            if ((subtab === 'crear' || subtab === 'invitacion') && !puedeCrearSesionCalibracion()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Denegado',
+                    `Tu rol (<strong>${perfilActual?.rol || 'Actual'}</strong>) no cuenta con permisos autorizados para configurar o enviar invitaciones de calibración.`,
+                    'warning'
+                );
+                return;
+            }
+
+            if (subtab === 'queues' && !puedeAccederYUsarQueuesCalibracion()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Restringido a Queues de Calibración',
+                    'Para acceder a las <strong>Queues de Calibración</strong> como analista QA debes haber sido explícitamente invitado a una sesión de calibración.',
+                    'warning'
+                );
+                return;
+            }
+
+            const subtabs = ['ver', 'crear', 'queues', 'invitacion'];
+            subtabs.forEach(s => {
+                const panel = document.getElementById(`subtab-calib-${s}`);
+                const btn = document.getElementById(`btn-subtab-calib-${s}`);
+                const activo = (s === subtab);
+                if (panel) panel.classList.toggle('hidden', !activo);
+                if (btn && !btn.classList.contains('hidden')) {
+                    btn.className = activo
+                        ? 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-700 text-white shadow-sm transition flex items-center gap-1.5'
+                        : 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 transition flex items-center gap-1.5';
+                }
+            });
+
+            if (subtab === 'ver') renderizarListaMisCalibraciones();
+            if (subtab === 'queues') renderizarQueuesCalibracion();
+            if (subtab === 'invitacion' && puedeCrearSesionCalibracion()) poblarSelectoresInvitacionCalibracion();
+            if (window.lucide) lucide.createIcons();
+        }
 
         function obtenerEtiquetaTipoCalibracion(ev) {
             const canal = (ev.canal || '').trim();
@@ -1706,7 +1754,10 @@
         function puedeModificarEvaluacionSeleccionada(ev) {
             if (!perfilActual || !ev) return false;
             if (Boolean(ev.es_calibracion)) {
-                return puedeGestionarYModificarCalibracion();
+                if (puedeGestionarYModificarCalibracion()) return true;
+                const matchRef = (ev.hallazgo_causa_raiz || '').match(/Ref Eval #(\d+)/);
+                const numRef = matchRef ? Number(matchRef[1]) : Number(ev.numero_evaluacion);
+                return esRolQA() && ev.qa_id === perfilActual.id && ev.estado !== 'finalizada' && esQAInvitadoASesion(numRef);
             }
             return (ev.qa_id === perfilActual.id || esRolAdminOManager());
         }
@@ -1821,6 +1872,51 @@
             if (window.lucide) lucide.createIcons();
         }
 
+        function obtenerSesionesCalibracionPermitidasParaUsuario() {
+            const esGestor = puedeGestionarYModificarCalibracion() || puedeCrearSesionCalibracion();
+            if (esGestor) {
+                return sesionesCalibracionEnlistadas;
+            }
+
+            if (esRolQA()) {
+                const invitaciones = obtenerInvitacionesCalibracionParaUsuarioActual();
+                const numsInvitados = new Set(invitaciones.map(i => Number(i.numero_evaluacion)));
+
+                const sesionesFiltradas = sesionesCalibracionEnlistadas.filter(s =>
+                    numsInvitados.has(Number(s.numero_evaluacion))
+                );
+
+                invitaciones.forEach(inv => {
+                    const yaExiste = sesionesFiltradas.some(s => Number(s.numero_evaluacion) === Number(inv.numero_evaluacion));
+                    if (!yaExiste) {
+                        const evalBase = evaluacionesCache.find(e => Number(e.numero_evaluacion) === Number(inv.numero_evaluacion));
+                        sesionesFiltradas.push({
+                            id_original: evalBase?.id || null,
+                            lider: 'Líder de Calibración',
+                            numero_evaluacion: Number(inv.numero_evaluacion),
+                            queue_original: evalBase?.canal || inv.queue || 'Voice',
+                            queue_calibracion: inv.queue || evalBase?.canal || 'Voice',
+                            rosterCod: '',
+                            agenteNombre: evalBase ? obtenerDatosAgenteDeEvaluacion(evalBase).nombre : 'Asignado en sesión',
+                            codigoSiteText: '',
+                            lideresText: '',
+                            skill_id: evalBase?.skill_id || null,
+                            skillNombre: 'Campaña asignada',
+                            formulario_id: evalBase?.formulario_id || null,
+                            formNombre: 'Estándar',
+                            id_interaccion_audio: evalBase?.id_interaccion_audio || '',
+                            fecha_interaccion: evalBase?.fecha_interaccion || '',
+                            jerarquia: evalBase ? obtenerCadenaJerarquiaEvaluacion(evalBase) : null
+                        });
+                    }
+                });
+
+                return sesionesFiltradas;
+            }
+
+            return [];
+        }
+
         function renderizarListaMisCalibraciones() {
             const contenedorGrupos = document.getElementById('lista-mis-calibraciones');
             const contenedorPendientes = document.getElementById('lista-calibraciones-pendientes');
@@ -1829,13 +1925,23 @@
             if (!contenedorGrupos || !contenedorPendientes || !perfilActual) return;
 
             const esGestorCalib = puedeGestionarYModificarCalibracion();
-            const todasCalibraciones = evaluacionesCache.filter(ev =>
-                Boolean(ev.es_calibracion) && (esGestorCalib ? true : ev.qa_id === perfilActual.id)
-            );
+            const invitacionesUsuario = obtenerInvitacionesCalibracionParaUsuarioActual();
+            const numsInvitadosSet = new Set(invitacionesUsuario.map(i => Number(i.numero_evaluacion)));
 
-            // 1. LISTADO DE CALIBRACIONES PENDIENTES POR COMPLETAR
+            const todasCalibraciones = evaluacionesCache.filter(ev => {
+                if (!Boolean(ev.es_calibracion)) return false;
+                if (esGestorCalib) return true;
+                if (esRolQA()) {
+                    const matchRef = (ev.hallazgo_causa_raiz || '').match(/Ref Eval #(\d+)/);
+                    const numRef = matchRef ? Number(matchRef[1]) : Number(ev.numero_evaluacion);
+                    return ev.qa_id === perfilActual.id && numsInvitadosSet.has(numRef);
+                }
+                return ev.qa_id === perfilActual.id;
+            });
+
             const pendientesEval = todasCalibraciones.filter(ev => ev.estado !== 'finalizada');
-            const pendientesConv = convocatoriasCalibracionCache.filter(c => c.estado !== 'completada');
+            const pendientesConv = (esGestorCalib ? convocatoriasCalibracionCache : invitacionesUsuario)
+                .filter(c => c.estado !== 'completada');
 
             const totalPendientes = pendientesConv.length + pendientesEval.length;
             if (badgePendientes) badgePendientes.textContent = totalPendientes;
@@ -1843,7 +1949,7 @@
             if (totalPendientes === 0) {
                 contenedorPendientes.innerHTML = `
                     <div class="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-4 text-center text-xs text-slate-500">
-                        No hay sesiones de calibración pendientes por completar.
+                        No tienes sesiones de calibración pendientes por completar.
                     </div>`;
             } else {
                 const htmlConvocatorias = pendientesConv.map(conv => `
@@ -1852,7 +1958,7 @@
                             <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-mono font-extrabold text-sm text-purple-900">Eval #${conv.numero_evaluacion}</span>
                                 <span class="bg-purple-100 text-purple-800 font-bold px-2.5 py-0.5 rounded-full">Queue: ${conv.queue || 'General'}</span>
-                                <span class="bg-amber-200/80 text-amber-950 font-bold px-2 py-0.5 rounded">Convocatoria Enviada (${conv.total_invitados || 0} invitados)</span>
+                                <span class="bg-amber-200/80 text-amber-950 font-bold px-2 py-0.5 rounded">Invitación Activa</span>
                             </div>
                             <div class="flex flex-wrap items-center gap-4 text-slate-700 pt-0.5">
                                 <span><strong class="text-slate-900">Fecha de Calibración:</strong> ${conv.fecha_calibracion_texto}</span>
@@ -1887,6 +1993,7 @@
                     const convAsociada = convocatoriasCalibracionCache.find(c => Number(c.numero_evaluacion) === Number(ev.numero_evaluacion));
                     const fechaCalibTxt = convAsociada?.fecha_calibracion_texto || (ev.fecha_interaccion ? new Date(ev.fecha_interaccion).toLocaleString() : 'Sin fecha programada');
                     const fechaLimiteTxt = convAsociada?.fecha_limite_texto || 'Pendiente de envío final';
+                    const puedeEditarEsta = puedeModificarEvaluacionSeleccionada(ev);
 
                     return `
                         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-amber-200 px-4 py-3 rounded-xl text-xs shadow-2xs">
@@ -1909,11 +2016,13 @@
                                     class="px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-semibold flex items-center gap-1">
                                     <i data-lucide="eye" class="w-3.5 h-3.5"></i> Ver
                                 </button>
-                                ${esGestorCalib ? `
-                                    <button type="button" onclick="editarCalibracionPorId('${ev.id}')" title="Editar sesión"
+                                ${puedeEditarEsta ? `
+                                    <button type="button" onclick="editarCalibracionPorId('${ev.id}')" title="Continuar edición"
                                         class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold flex items-center gap-1">
                                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar
                                     </button>
+                                ` : ''}
+                                ${esGestorCalib ? `
                                     <button type="button" onclick="resetearCalibracionIndividual('${ev.id}')" title="Resetear sesión"
                                         class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold flex items-center gap-1">
                                         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Resetear
@@ -1930,14 +2039,13 @@
                 contenedorPendientes.innerHTML = htmlConvocatorias + htmlEvalPendientes;
             }
 
-            // 2. LISTADO DE GRUPOS CREADOS CORRESPONDIENTES A CADA QUEUE
             if (badgeGrupos) badgeGrupos.textContent = todasCalibraciones.length;
 
             if (todasCalibraciones.length === 0) {
                 contenedorGrupos.innerHTML = `
                     <div class="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-8 text-center">
-                        <p class="text-sm font-semibold text-slate-600">Aún no hay grupos de calibración creados por Queue.</p>
-                        <p class="text-xs text-slate-400 mt-1">Al enviar una invitación o iniciar una sesión en Queues de Calibración aparecerán agrupadas aquí.</p>
+                        <p class="text-sm font-semibold text-slate-600">No hay grupos de calibración asignados o completados aún.</p>
+                        <p class="text-xs text-slate-400 mt-1">Solo se muestran las sesiones de calibración a las que has sido explícitamente invitado.</p>
                     </div>`;
                 if (window.lucide) lucide.createIcons();
                 return;
@@ -1960,6 +2068,7 @@
                     const estadoBadge = ev.estado === 'finalizada'
                         ? `<span class="text-[11px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">Completada</span>`
                         : `<span class="text-[11px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold">${ev.estado === 'borrador' ? 'Borrador' : 'Pendiente'}</span>`;
+                    const puedeEditarEsta = puedeModificarEvaluacionSeleccionada(ev);
 
                     return `
                         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white hover:bg-purple-50/40 border border-purple-200 px-4 py-3 rounded-xl transition">
@@ -1988,12 +2097,15 @@
                                     <i data-lucide="eye" class="w-3.5 h-3.5"></i> Ver
                                 </button>
 
-                                ${esGestorCalib ? `
+                                ${puedeEditarEsta ? `
                                     <button type="button" onclick="editarCalibracionPorId('${ev.id}')"
                                         class="text-xs font-semibold text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition"
                                         title="Editar calibración">
                                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar
                                     </button>
+                                ` : ''}
+
+                                ${esGestorCalib ? `
                                     <button type="button" onclick="resetearCalibracionIndividual('${ev.id}')"
                                         class="text-xs font-semibold text-red-700 hover:text-red-900 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition"
                                         title="Resetear calibración">
@@ -2782,6 +2894,7 @@
             const btnLimpiar = document.getElementById('btn-limpiar-calib-ctx');
             const btnResetear = document.getElementById('btn-resetear-sesion-calib');
             const esGestorCalib = puedeGestionarYModificarCalibracion();
+            const sesionesPermitidas = obtenerSesionesCalibracionPermitidasParaUsuario();
 
             if (btnResetear) {
                 btnResetear.classList.toggle('hidden', !esGestorCalib);
@@ -2790,23 +2903,32 @@
             if (sesionCalibracionActiva) {
                 banner.innerHTML = `Sesión Activa: Eval <strong>#${sesionCalibracionActiva.numero_evaluacion}</strong> · Queue: <strong>${sesionCalibracionActiva.queue_calibracion || sesionCalibracionActiva.queue_original}</strong> · Agente: <strong>${sesionCalibracionActiva.agenteNombre}</strong> · Líder: <strong>${sesionCalibracionActiva.lider}</strong>`;
                 btnLimpiar.classList.remove('hidden');
-            } else if (sesionesCalibracionEnlistadas.length > 0) {
-                banner.innerHTML = `Hay <strong>${sesionesCalibracionEnlistadas.length}</strong> sesión(es) cargada(s) lista(s) en sus respectivas Queues.`;
+            } else if (sesionesPermitidas.length > 0) {
+                banner.innerHTML = `Tienes <strong>${sesionesPermitidas.length}</strong> sesión(es) de calibración habilitada(s) en sus respectivas Queues.`;
                 btnLimpiar.classList.add('hidden');
             } else {
-                banner.textContent = 'Ninguna sesión cargada aún. Configura una en "Crear Sesión de Calibración".';
+                banner.textContent = esRolQA()
+                    ? 'No tienes sesiones de calibración invitadas actualmente.'
+                    : 'Ninguna sesión cargada aún. Configura una en "Crear Sesión de Calibración".';
                 btnLimpiar.classList.add('hidden');
             }
 
             actualizarPanelJerarquiaCalibracion();
 
             QUEUES_CALIBRACION.forEach(cat => {
-                const sesionesDeEstaQueue = sesionesCalibracionEnlistadas.filter(
+                const sesionesDeEstaQueue = sesionesPermitidas.filter(
                     s => normalizarNombreQueueCalib(s.queue_calibracion) === normalizarNombreQueueCalib(cat.canal)
                 );
+                const queueHabilitadaParaUsuario = esGestorCalib || sesionesDeEstaQueue.length > 0;
 
                 const linksHtml = cat.subcategorias.map(sub => {
                     const esTL = sub.includes('TL');
+                    if (!queueHabilitadaParaUsuario) {
+                        return `<div class="w-full px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-between cursor-not-allowed">
+                            <span>${sub}</span>
+                            <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                        </div>`;
+                    }
                     return `<button type="button" onclick="iniciarCalibracionDesdeQueue('${cat.canal}', '${sub}')"
                         class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${esTL ? 'bg-fuchsia-100/80 text-fuchsia-900 border-fuchsia-300 hover:bg-fuchsia-700' : 'bg-white text-purple-900 border-purple-200 hover:bg-purple-700'} hover:text-white border transition flex items-center justify-between group shadow-2xs">
                         <span>${sub}</span>
@@ -2816,13 +2938,13 @@
 
                 const badgeSesionesQueue = sesionesDeEstaQueue.length > 0
                     ? `<span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">${sesionesDeEstaQueue.length} sesión(es)</span>`
-                    : `<span class="text-[10px] font-bold uppercase tracking-wider text-purple-600">Calibración</span>`;
+                    : `<span class="text-[10px] font-bold uppercase tracking-wider ${queueHabilitadaParaUsuario ? 'text-purple-600' : 'text-slate-400'}">${queueHabilitadaParaUsuario ? 'Calibración' : 'Sin invitación'}</span>`;
 
                 grid.innerHTML += `
-                    <div class="bg-purple-50/75 rounded-2xl border-2 ${sesionesDeEstaQueue.length > 0 ? 'border-purple-400' : 'border-purple-200'} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+                    <div class="bg-purple-50/75 rounded-2xl border-2 ${sesionesDeEstaQueue.length > 0 ? 'border-purple-400' : 'border-purple-200'} ${!queueHabilitadaParaUsuario ? 'opacity-60' : ''} p-5 shadow-sm transition flex flex-col justify-between">
                         <div>
                             <div class="flex items-center gap-3 mb-4">
-                                <div class="w-10 h-10 rounded-xl bg-purple-200/80 text-purple-800 flex items-center justify-center">
+                                <div class="w-10 h-10 rounded-xl ${queueHabilitadaParaUsuario ? 'bg-purple-200/80 text-purple-800' : 'bg-slate-200 text-slate-500'} flex items-center justify-center">
                                     <i data-lucide="${cat.icono}" class="w-5 h-5"></i>
                                 </div>
                                 <div>
@@ -2838,28 +2960,43 @@
         }
 
         async function iniciarCalibracionDesdeQueue(canal, subtipo) {
-            if (!puedeCrearSesionCalibracion()) {
+            if (!puedeAccederYUsarQueuesCalibracion()) {
                 mostrarPopUpAvisoCalibracion(
                     'Acceso Denegado',
-                    `El rol <strong>${perfilActual?.rol || 'Actual'}</strong> no está autorizado para crear nuevas sesiones de calibración.`,
+                    'Solo los usuarios autorizados o los analistas <strong>QA explícitamente invitados</strong> pueden utilizar las Queues de Calibración.',
                     'warning'
                 );
                 return;
             }
 
+            const sesionesPermitidas = obtenerSesionesCalibracionPermitidasParaUsuario();
+
             let sesionObjetivo = null;
-            if (sesionCalibracionActiva && normalizarNombreQueueCalib(sesionCalibracionActiva.queue_calibracion || sesionCalibracionActiva.queue_original) === normalizarNombreQueueCalib(canal)) {
+            if (
+                sesionCalibracionActiva &&
+                normalizarNombreQueueCalib(sesionCalibracionActiva.queue_calibracion || sesionCalibracionActiva.queue_original) === normalizarNombreQueueCalib(canal) &&
+                sesionesPermitidas.some(s => Number(s.numero_evaluacion) === Number(sesionCalibracionActiva.numero_evaluacion))
+            ) {
                 sesionObjetivo = sesionCalibracionActiva;
             } else {
-                sesionObjetivo = sesionesCalibracionEnlistadas.find(
+                sesionObjetivo = sesionesPermitidas.find(
                     s => normalizarNombreQueueCalib(s.queue_calibracion) === normalizarNombreQueueCalib(canal)
                 ) || null;
             }
 
             if (!sesionObjetivo) {
                 mostrarPopUpAvisoCalibracion(
-                    'Calibración No Habilitada',
-                    `No hay ninguna sesión de calibración cargada para la Queue <strong>${canal}</strong>.<br><br>Dirígete a <strong>"Crear Sesión de Calibración"</strong> para cargar una evaluación perteneciente a esta Queue.`,
+                    'Sesión No Invitada o No Habilitada',
+                    `No tienes ninguna sesión de calibración invitada o cargada para la Queue <strong>${canal}</strong>.`,
+                    'warning'
+                );
+                return;
+            }
+
+            if (esRolQA() && !puedeGestionarYModificarCalibracion() && !esQAInvitadoASesion(sesionObjetivo.numero_evaluacion)) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Restringido',
+                    `No has sido explícitamente invitado a la sesión de calibración de la Evaluación <strong>#${sesionObjetivo.numero_evaluacion}</strong>.`,
                     'warning'
                 );
                 return;
@@ -2871,6 +3008,7 @@
             const refTag = `Ref Eval #${sesionObjetivo.numero_evaluacion}`;
             const calibracionYaCreada = evaluacionesCache.find(ev =>
                 Boolean(ev.es_calibracion) &&
+                ev.qa_id === perfilActual.id &&
                 (
                     (ev.hallazgo_causa_raiz && ev.hallazgo_causa_raiz.includes(refTag)) ||
                     (
@@ -2884,7 +3022,7 @@
             if (calibracionYaCreada) {
                 mostrarPopUpAvisoCalibracion(
                     'Evaluación de Calibración Ya Generada',
-                    `Ya existe una evaluación de calibración creada para esta sesión (Ref Eval <strong>#${sesionObjetivo.numero_evaluacion}</strong>) y no se permite generar más.<br><br>Evaluación de calibración generada: <strong class="font-mono text-purple-800 text-base">#${calibracionYaCreada.numero_evaluacion}</strong> (${calibracionYaCreada.canal} · ${calibracionYaCreada.subtipo_evaluacion || 'Calibración'}).`,
+                    `Ya creaste tu evaluación de calibración para esta sesión (Ref Eval <strong>#${sesionObjetivo.numero_evaluacion}</strong>).<br><br>Evaluación generada: <strong class="font-mono text-purple-800 text-base">#${calibracionYaCreada.numero_evaluacion}</strong> (${calibracionYaCreada.canal} · ${calibracionYaCreada.subtipo_evaluacion || 'Calibración'}).`,
                     'info'
                 );
                 return;
@@ -4155,9 +4293,14 @@ function limpiarErroresVisualesFormulario() {
 async function procesarGuardadoEvaluacion(estadoDestino) {
     limpiarErroresVisualesFormulario();
 
-    const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked || esEdicionCalibracionActiva;
-    if (esCalibGuardando && !puedeGestionarYModificarCalibracion()) {
-        alert('Acceso denegado: Únicamente Manager, Administrador, Supervisor QA y Cliente tienen permitido guardar o modificar evaluaciones de calibración.');
+const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked || esEdicionCalibracionActiva;
+    const causaRaizVal = document.getElementById('eval-causa-raiz')?.value || '';
+    const matchRefGuardado = causaRaizVal.match(/Ref Eval #(\d+)/);
+    const numRefGuardado = matchRefGuardado ? Number(matchRefGuardado[1]) : Number(document.getElementById('eval-numero-registro')?.value);
+    const esQAInvitadoAutorizado = esRolQA() && esQAInvitadoASesion(numRefGuardado);
+
+    if (esCalibGuardando && !puedeGestionarYModificarCalibracion() && !esQAInvitadoAutorizado) {
+        alert('Acceso denegado: Solo los líderes autorizados o los analistas QA explícitamente invitados a esta sesión pueden guardar evaluaciones de calibración.');
         return;
     }
 
