@@ -650,9 +650,9 @@
                                         class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 text-sm font-bold cursor-not-allowed outline-none">
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración *</label>
-                                    <input type="datetime-local" id="inv-lider-fecha-calib" required onchange="calcularPlazoLider7DiasHabiles()"
-                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración (Heredado)</label>
+<input type="datetime-local" id="inv-lider-fecha-calib" readonly
+    class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 text-sm font-bold cursor-not-allowed outline-none">
                                 </div>
                                 <div>
                                     <label class="block text-xs font-bold text-purple-900 mb-1">Fecha y Hora Límite Envío # Eval (7 Días Hábiles Antes)</label>
@@ -698,9 +698,9 @@
                                     <input type="hidden" id="inv-equipo-num-eval">
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración *</label>
-                                    <input type="datetime-local" id="inv-equipo-fecha-calib" required onchange="calcularPlazoEquipo3HorasAntes()"
-                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración (Heredado)</label>
+<input type="datetime-local" id="inv-equipo-fecha-calib" readonly
+    class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 text-sm font-bold cursor-not-allowed outline-none">
                                 </div>
                                 <div>
                                     <label class="block text-xs font-bold text-amber-900 mb-1">Hora Límite para Completar Eval (3 Horas Antes)</label>
@@ -6749,6 +6749,85 @@ function actualizarVisibilidadBotonesBorradoMasivo() {
                 alert(`Invitación enviada a ${nombreLiderFinal} (${correoLider}) · Eval #${ses.numero_evaluacion} (${tipoCalib}).\nFecha Calibración: ${fechaCalibTexto}\nLímite envío # de evaluación (7 días hábiles antes): ${fechaLimiteTexto}`);
             });
         })();
+// =========================================================================
+// BLOQUEO Y HERENCIA DE FECHA DE CALIBRACIÓN EN INVITACIONES
+// =========================================================================
+function formatearIsoParaDatetimeLocal(isoString) {
+    if (!isoString) return '';
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function obtenerFechaCalibracionDeSesion(ses) {
+    if (!ses) return '';
+    if (ses.fecha_calibracion_iso) return ses.fecha_calibracion_iso;
+
+    if (ses.numero_evaluacion) {
+        const convPrev = convocatoriasCalibracionCache.find(
+            c => Number(c.numero_evaluacion) === Number(ses.numero_evaluacion) && c.fecha_calibracion_iso
+        );
+        if (convPrev) return convPrev.fecha_calibracion_iso;
+    }
+
+    const inputFechaCreacion = document.getElementById('calib-input-fecha');
+    if (inputFechaCreacion && inputFechaCreacion.value) {
+        return new Date(inputFechaCreacion.value).toISOString();
+    }
+
+    return ses.fecha_interaccion || '';
+}
+
+const _abrirModalInvitacionDesdeFilaOriginal = abrirModalInvitacionDesdeFila;
+abrirModalInvitacionDesdeFila = function (idx, tipoInvitacion) {
+    _abrirModalInvitacionDesdeFilaOriginal(idx, tipoInvitacion);
+
+    const ses = sesionesCalibracionEnlistadas[idx];
+    if (!ses) return;
+
+    const fechaIsoHeredada = obtenerFechaCalibracionDeSesion(ses);
+    const valorDatetimeLocal = formatearIsoParaDatetimeLocal(fechaIsoHeredada);
+
+    if (tipoInvitacion === 'lider') {
+        const inputFechaLider = document.getElementById('inv-lider-fecha-calib');
+        if (inputFechaLider) {
+            if (valorDatetimeLocal) {
+                inputFechaLider.value = valorDatetimeLocal;
+                inputFechaLider.readOnly = true;
+                inputFechaLider.classList.add('bg-purple-50', 'border-purple-300', 'text-purple-950', 'font-bold', 'cursor-not-allowed');
+                inputFechaLider.classList.remove('bg-white');
+                calcularPlazoLider7DiasHabiles();
+            } else {
+                inputFechaLider.readOnly = false;
+                inputFechaLider.classList.remove('bg-purple-50', 'border-purple-300', 'text-purple-950', 'font-bold', 'cursor-not-allowed');
+                inputFechaLider.classList.add('bg-white');
+            }
+        }
+    } else {
+        const inputFechaEquipo = document.getElementById('inv-equipo-fecha-calib');
+        if (inputFechaEquipo) {
+            inputFechaEquipo.value = valorDatetimeLocal;
+            inputFechaEquipo.readOnly = true;
+            inputFechaEquipo.classList.add('bg-purple-50', 'border-purple-300', 'text-purple-950', 'font-bold', 'cursor-not-allowed');
+            inputFechaEquipo.classList.remove('bg-white');
+            if (valorDatetimeLocal) {
+                calcularPlazoEquipo3HorasAntes();
+            } else {
+                document.getElementById('inv-equipo-limite-display').value = 'Fecha no definida en la sesión';
+            }
+        }
+    }
+};
+
+document.getElementById('inv-lider-fecha-calib')?.addEventListener('change', function () {
+    const idx = parseInt(document.getElementById('modal-inv-sesion-idx')?.value, 10);
+    if (!isNaN(idx) && sesionesCalibracionEnlistadas[idx] && this.value) {
+        sesionesCalibracionEnlistadas[idx].fecha_calibracion_iso = new Date(this.value).toISOString();
+        guardarSesionesEnlistadasLocal();
+    }
+    calcularPlazoLider7DiasHabiles();
+});
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
