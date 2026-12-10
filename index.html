@@ -379,10 +379,6 @@
                             class="px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 transition flex items-center gap-1.5">
                             <i data-lucide="layers" class="w-4 h-4"></i> Queues de Calibración
                         </button>
-                        <button type="button" id="btn-subtab-calib-invitacion" onclick="cambiarSubtabCalibracion('invitacion')"
-                            class="px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 transition flex items-center gap-1.5">
-                            <i data-lucide="mail-plus" class="w-4 h-4"></i> Enviar Invitación
-                        </button>
                     </div>
                 </div>
 
@@ -421,21 +417,16 @@
 
                 <div id="subtab-calib-crear" class="hidden bg-white p-6 rounded-2xl border border-purple-200 shadow-sm space-y-6">
                     <div class="border-b border-slate-200 pb-4">
-                        <h3 class="text-base font-bold text-purple-950">Configurar Sesión de Calibración</h3>
-                        <p class="text-xs text-slate-500 mt-0.5">Selecciona al líder participante, el número de evaluación original y la Queue de calibración correspondiente.</p>
+                        <h3 class="text-base font-bold text-purple-950">Crear Sesión de Calibración</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Selecciona al líder participante y la Queue de calibración para cargar la sesión; luego asigna el # de evaluación y envía las invitaciones directamente desde la lista.</p>
                     </div>
 
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">1. Seleccionar Líder (Supervisor / TL / Manager / QA) *</label>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Seleccionar Líder (Supervisor / TL / Manager / QA) *</label>
                             <select id="calib-select-lider" class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium focus:ring-2 focus:ring-purple-600 outline-none">
                                 <option value="">Selecciona un líder...</option>
                             </select>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">2. Número de Evaluación (#) *</label>
-                            <input type="number" id="calib-input-num-eval" min="1" placeholder="Ej. 15"
-                                class="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm font-mono font-bold focus:ring-2 focus:ring-purple-600 outline-none">
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">3. Queue de Calibración *</label>
@@ -453,7 +444,7 @@
                         <div>
                             <button type="button" onclick="cargarEvaluacionParaCalibracion()"
                                 class="w-full bg-purple-700 hover:bg-purple-800 text-white font-bold py-2.5 px-4 rounded-lg text-sm shadow transition flex items-center justify-center gap-2">
-                                <i data-lucide="plus-circle" class="w-4 h-4"></i> Cargar sesión
+                                <i data-lucide="plus-circle" class="w-4 h-4"></i> Cargar Calibración
                             </button>
                         </div>
                     </div>
@@ -470,15 +461,14 @@
                                 <thead>
                                     <tr class="bg-purple-50 text-purple-950 uppercase border-b border-purple-200">
                                         <th class="py-2.5 px-4">Líder</th>
-                                        <th class="py-2.5 px-4">Número de Evaluación</th>
-                                        <th class="py-2.5 px-4">Queue Evaluación Original</th>
+                                        <th class="py-2.5 px-4"># de Evaluación</th>
                                         <th class="py-2.5 px-4">Queue de Calibración</th>
-                                        <th class="py-2.5 px-4 text-right">Acciones</th>
+                                        <th class="py-2.5 px-4 text-right">Acciones de Sesión e Invitación</th>
                                     </tr>
                                 </thead>
                                 <tbody id="tbody-sesiones-calibracion-enlistadas" class="divide-y divide-slate-200 bg-white">
                                     <tr>
-                                        <td colspan="5" class="py-6 text-center text-slate-400">No hay sesiones cargadas aún.</td>
+                                        <td colspan="4" class="py-6 text-center text-slate-400">No hay sesiones cargadas aún.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -540,212 +530,218 @@
                 </div>
 
                 <div id="subtab-calib-queues" class="hidden space-y-5">
-    <div class="bg-purple-950 text-white p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <div>
-            <h3 class="font-bold text-base">Queues de Calibración</h3>
-            <p id="calib-queues-banner-info" class="text-xs text-purple-200 mt-0.5">
-                Ninguna evaluación precargada aún. Puedes cargar una en "Crear Sesión de Calibración" o iniciar en blanco.
-            </p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="limpiarContextoCalibracion()" id="btn-limpiar-calib-ctx"
-                class="hidden bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
-                Limpiar Precarga
-            </button>
-            <button type="button" onclick="resetearSesionCalibracionDesdeCero()" id="btn-resetear-sesion-calib"
-                class="hidden bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow-sm transition flex items-center gap-1.5">
-                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Resetear Sesión desde Cero
-            </button>
-        </div>
-    </div>
-
-    <div id="panel-jerarquia-calibracion" class="hidden bg-white border border-purple-200 rounded-2xl p-5 shadow-sm space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">
-                    <i data-lucide="network" class="w-4 h-4"></i>
-                </div>
-                <div>
-                    <h4 class="text-sm font-bold text-purple-950">Estructura y Líderes de la Calibración</h4>
-                    <p class="text-[11px] text-slate-500">Información del líder asignado y cadena operativa vinculada a la evaluación</p>
-                </div>
-            </div>
-            <span id="jerarquia-calib-eval-badge" class="bg-purple-100 text-purple-800 text-xs font-extrabold px-3 py-1 rounded-full">Eval #0</span>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-            <div class="bg-purple-50/70 p-3 rounded-xl border border-purple-200">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-purple-600 block">Líder de Calibración</span>
-                <strong id="jerarquia-lider-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
-                <span id="jerarquia-lider-rol" class="text-[11px] text-purple-700 font-medium">-</span>
-            </div>
-            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Analista QA</span>
-                <strong id="jerarquia-qa-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
-                <span id="jerarquia-qa-detalle" class="text-[11px] text-slate-500">-</span>
-            </div>
-            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Supervisor de QA</span>
-                <strong id="jerarquia-sup-qa-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
-                <span id="jerarquia-sup-qa-detalle" class="text-[11px] text-slate-500">-</span>
-            </div>
-            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Team Lead</span>
-                <strong id="jerarquia-tl-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
-                <span id="jerarquia-tl-detalle" class="text-[11px] text-slate-500">-</span>
-            </div>
-            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Supervisor</span>
-                <strong id="jerarquia-sup-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
-                <span id="jerarquia-sup-detalle" class="text-[11px] text-slate-500">-</span>
-            </div>
-        </div>
-    </div>
-
-    <div id="grid-queues-calibracion" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5"></div>
-</div>
-
-                <div id="subtab-calib-invitacion" class="hidden bg-white p-6 rounded-2xl border border-purple-200 shadow-sm space-y-6">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
+                    <div class="bg-purple-950 text-white p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                         <div>
-                            <h3 class="text-base font-bold text-purple-950">Convocatorias e Invitaciones de Calibración</h3>
-                            <p class="text-xs text-slate-500 mt-0.5">Gestiona las notificaciones por correo tanto para el líder responsable como para los participantes de la sesión.</p>
+                            <h3 class="font-bold text-base">Queues de Calibración</h3>
+                            <p id="calib-queues-banner-info" class="text-xs text-purple-200 mt-0.5">
+                                Ninguna evaluación precargada aún. Puedes cargar una en "Crear Sesión de Calibración" o iniciar en blanco.
+                            </p>
                         </div>
-                        <div class="flex flex-wrap gap-2 bg-slate-100 p-1 rounded-xl">
-                            <button type="button" id="btn-inv-sub-lider" onclick="cambiarSubtabInvitacion('lider')"
-                                class="px-3.5 py-2 rounded-lg text-xs font-bold bg-purple-700 text-white shadow-xs transition flex items-center gap-1.5">
-                                <i data-lucide="user-check" class="w-3.5 h-3.5"></i> 1. Invitación Líder de Calibración
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" onclick="limpiarContextoCalibracion()" id="btn-limpiar-calib-ctx"
+                                class="hidden bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+                                Limpiar Precarga
                             </button>
-                            <button type="button" id="btn-inv-sub-equipo" onclick="cambiarSubtabInvitacion('equipo')"
-                                class="px-3.5 py-2 rounded-lg text-xs font-bold text-slate-700 hover:bg-white transition flex items-center gap-1.5">
-                                <i data-lucide="users" class="w-3.5 h-3.5"></i> 2. Invitación General al Equipo
+                            <button type="button" onclick="resetearSesionCalibracionDesdeCero()" id="btn-resetear-sesion-calib"
+                                class="hidden bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow-sm transition flex items-center gap-1.5">
+                                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Resetear Sesión desde Cero
                             </button>
                         </div>
                     </div>
 
-                    <form id="form-invitacion-lider" class="space-y-5">
-                        <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 flex items-start gap-3">
-                            <i data-lucide="info" class="w-5 h-5 text-indigo-700 shrink-0 mt-0.5"></i>
-                            <div class="text-xs text-indigo-950 space-y-1">
-                                <p class="font-bold">Regla de Plazo para el Líder (7 Días Hábiles Previos):</p>
-                                <p>Al definir la fecha y hora de la sesión de calibración, el sistema calculará automáticamente <strong>7 días hábiles antes</strong> como fecha y hora límite para que el líder envíe por correo el número de evaluación a subir.</p>
+                    <div id="panel-jerarquia-calibracion" class="hidden bg-white border border-purple-200 rounded-2xl p-5 shadow-sm space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">
+                                    <i data-lucide="network" class="w-4 h-4"></i>
+                                </div>
+                                <div>
+                                    <h4 class="text-sm font-bold text-purple-950">Estructura y Líderes de la Calibración</h4>
+                                    <p class="text-[11px] text-slate-500">Información del líder asignado y cadena operativa vinculada a la evaluación</p>
+                                </div>
                             </div>
+                            <span id="jerarquia-calib-eval-badge" class="bg-purple-100 text-purple-800 text-xs font-extrabold px-3 py-1 rounded-full">Eval #0</span>
                         </div>
 
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Líder de la Calibración *</label>
-                                <select id="inv-lider-usuario" required onchange="actualizarCorreoLiderSeleccionado()"
-                                    class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium focus:ring-2 focus:ring-purple-600 outline-none">
-                                    <option value="">Selecciona al líder...</option>
-                                </select>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                            <div class="bg-purple-50/70 p-3 rounded-xl border border-purple-200">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-purple-600 block">Líder de Calibración</span>
+                                <strong id="jerarquia-lider-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
+                                <span id="jerarquia-lider-rol" class="text-[11px] text-purple-700 font-medium">-</span>
                             </div>
-                            <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Correo Electrónico del Líder *</label>
-                                <input type="email" id="inv-lider-correo" required placeholder="lider@empresa.com"
-                                    class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-slate-50 text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Analista QA</span>
+                                <strong id="jerarquia-qa-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
+                                <span id="jerarquia-qa-detalle" class="text-[11px] text-slate-500">-</span>
                             </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Queue / Tipo de Calibración *</label>
-                                <select id="inv-lider-tipo" required
-                                    class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium focus:ring-2 focus:ring-purple-600 outline-none">
-                                    <option value="Voice">Voice</option>
-                                    <option value="Voice TL">Voice TL</option>
-                                    <option value="Chat">Chat</option>
-                                    <option value="Chat TL">Chat TL</option>
-                                    <option value="Email">Email</option>
-                                    <option value="Email TL">Email TL</option>
-                                    <option value="WhatsApp">WhatsApp</option>
-                                    <option value="WhatsApp TL">WhatsApp TL</option>
-                                    <option value="Back Office">Back Office</option>
-                                    <option value="Back Office TL">Back Office TL</option>
-                                    <option value="CSAT">CSAT</option>
-                                    <option value="Auditorías">Auditorías</option>
-                                </select>
+                            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Supervisor de QA</span>
+                                <strong id="jerarquia-sup-qa-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
+                                <span id="jerarquia-sup-qa-detalle" class="text-[11px] text-slate-500">-</span>
                             </div>
-                            <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración *</label>
-                                <input type="datetime-local" id="inv-lider-fecha-calib" required onchange="calcularPlazoLider7DiasHabiles()"
-                                    class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Team Lead</span>
+                                <strong id="jerarquia-tl-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
+                                <span id="jerarquia-tl-detalle" class="text-[11px] text-slate-500">-</span>
                             </div>
-                            <div>
-                                <label class="block text-xs font-bold text-purple-900 mb-1">Fecha y Hora Límite Envío # Eval (7 Días Hábiles Antes)</label>
-                                <input type="text" id="inv-lider-fecha-limite-display" readonly placeholder="Selecciona fecha de calibración..."
-                                    class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 font-bold text-xs">
-                                <input type="hidden" id="inv-lider-fecha-limite-iso">
+                            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Supervisor</span>
+                                <strong id="jerarquia-sup-nombre" class="text-slate-900 text-sm block mt-0.5">-</strong>
+                                <span id="jerarquia-sup-detalle" class="text-[11px] text-slate-500">-</span>
                             </div>
                         </div>
+                    </div>
 
-                        <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">Notas Adicionales / Enlace de Reunión (Opcional)</label>
-                            <textarea id="inv-lider-notas" rows="2" oninput="autoExpandirTextarea(this)"
-                                placeholder="Ej. Campaña Retención · Enlace de Teams/Meet o instrucciones específicas..."
-                                class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-purple-600 outline-none"></textarea>
-                        </div>
+                    <div id="grid-queues-calibracion" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5"></div>
+                </div>
 
-                        <div class="flex justify-end pt-3 border-t border-slate-200">
-                            <button type="submit" id="btn-enviar-inv-lider"
-                                class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-6 py-2.5 rounded-xl text-xs shadow-md transition flex items-center gap-2">
-                                <i data-lucide="send" class="w-4 h-4"></i> Enviar Invitación al Líder por Correo
+                <div id="modal-invitacion-sesion-calib" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+                    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto shadow-2xl border border-purple-200 space-y-5">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <div>
+                                <h3 id="modal-inv-calib-titulo" class="text-base font-bold text-purple-950">Enviar Invitación de Calibración</h3>
+                                <p id="modal-inv-calib-subtitulo" class="text-xs text-slate-500 mt-0.5"></p>
+                            </div>
+                            <button type="button" onclick="cerrarModalInvitacionSesion()" class="text-slate-400 hover:text-slate-700">
+                                <i data-lucide="x" class="w-5 h-5"></i>
                             </button>
                         </div>
-                    </form>
 
-                    <form id="form-invitacion-equipo" class="hidden space-y-5">
-                        <div class="bg-amber-50/80 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
-                            <i data-lucide="clock-alert" class="w-5 h-5 text-amber-700 shrink-0 mt-0.5"></i>
-                            <div class="text-xs text-amber-950 space-y-1">
-                                <p class="font-bold">Regla de Ventana de Ejecución para el Equipo (3 Horas Previas):</p>
-                                <p>El correo notificará a todos los miembros seleccionados que <strong>desde este mismo momento ya pueden crear y subir su evaluación de calibración</strong>, teniendo como hora límite estricta <strong>3 horas antes</strong> de la sesión programada.</p>
+                        <input type="hidden" id="modal-inv-sesion-idx">
+
+                        <form id="form-invitacion-lider" class="hidden space-y-5">
+                            <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 flex items-start gap-3">
+                                <i data-lucide="info" class="w-5 h-5 text-indigo-700 shrink-0 mt-0.5"></i>
+                                <div class="text-xs text-indigo-950 space-y-1">
+                                    <p class="font-bold">Regla de Plazo para el Líder (7 Días Hábiles Previos):</p>
+                                    <p>Al definir la fecha y hora de la sesión de calibración, el sistema calculará automáticamente <strong>7 días hábiles antes</strong> como fecha y hora límite para que el líder envíe por correo el número de evaluación a subir.</p>
+                                </div>
                             </div>
-                        </div>
 
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Líder de la Calibración *</label>
+                                    <select id="inv-lider-usuario" required onchange="actualizarCorreoLiderSeleccionado()"
+                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium focus:ring-2 focus:ring-purple-600 outline-none">
+                                        <option value="">Selecciona al líder...</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Correo Electrónico del Líder *</label>
+                                    <input type="email" id="inv-lider-correo" required placeholder="lider@empresa.com"
+                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-slate-50 text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Queue / Tipo de Calibración *</label>
+                                    <select id="inv-lider-tipo" required
+                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium focus:ring-2 focus:ring-purple-600 outline-none">
+                                        <option value="Voice">Voice</option>
+                                        <option value="Voice TL">Voice TL</option>
+                                        <option value="Chat">Chat</option>
+                                        <option value="Chat TL">Chat TL</option>
+                                        <option value="Email">Email</option>
+                                        <option value="Email TL">Email TL</option>
+                                        <option value="WhatsApp">WhatsApp</option>
+                                        <option value="WhatsApp TL">WhatsApp TL</option>
+                                        <option value="Back Office">Back Office</option>
+                                        <option value="Back Office TL">Back Office TL</option>
+                                        <option value="CSAT">CSAT</option>
+                                        <option value="Auditorías">Auditorías</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración *</label>
+                                    <input type="datetime-local" id="inv-lider-fecha-calib" required onchange="calcularPlazoLider7DiasHabiles()"
+                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-purple-900 mb-1">Fecha y Hora Límite Envío # Eval (7 Días Hábiles Antes)</label>
+                                    <input type="text" id="inv-lider-fecha-limite-display" readonly placeholder="Selecciona fecha de calibración..."
+                                        class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 font-bold text-xs">
+                                    <input type="hidden" id="inv-lider-fecha-limite-iso">
+                                </div>
+                            </div>
+
                             <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Número de Evaluación a Calibrar (#) *</label>
-                                <input type="number" id="inv-equipo-num-eval" required min="1" placeholder="Ej. 24"
-                                    class="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm font-mono font-bold focus:ring-2 focus:ring-purple-600 outline-none">
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Notas Adicionales / Enlace de Reunión (Opcional)</label>
+                                <textarea id="inv-lider-notas" rows="2" oninput="autoExpandirTextarea(this)"
+                                    placeholder="Ej. Campaña Retención · Enlace de Teams/Meet o instrucciones específicas..."
+                                    class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-purple-600 outline-none"></textarea>
                             </div>
+
+                            <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                                <button type="button" onclick="cerrarModalInvitacionSesion()"
+                                    class="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                    Cancelar
+                                </button>
+                                <button type="submit" id="btn-enviar-inv-lider"
+                                    class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-6 py-2.5 rounded-xl text-xs shadow-md transition flex items-center gap-2">
+                                    <i data-lucide="send" class="w-4 h-4"></i> Enviar Invitación al Líder por Correo
+                                </button>
+                            </div>
+                        </form>
+
+                        <form id="form-invitacion-equipo" class="hidden space-y-5">
+                            <div class="bg-amber-50/80 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+                                <i data-lucide="clock-alert" class="w-5 h-5 text-amber-700 shrink-0 mt-0.5"></i>
+                                <div class="text-xs text-amber-950 space-y-1">
+                                    <p class="font-bold">Regla de Ventana de Ejecución para el Equipo (3 Horas Previas):</p>
+                                    <p>El correo notificará a todos los miembros seleccionados que <strong>desde este mismo momento ya pueden crear y subir su evaluación de calibración</strong>, teniendo como hora límite estricta <strong>3 horas antes</strong> de la sesión programada.</p>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Número de Evaluación Asignado (#)</label>
+                                    <input type="text" id="inv-equipo-num-eval-display" readonly
+                                        class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 text-sm font-mono font-extrabold">
+                                    <input type="hidden" id="inv-equipo-num-eval">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración *</label>
+                                    <input type="datetime-local" id="inv-equipo-fecha-calib" required onchange="calcularPlazoEquipo3HorasAntes()"
+                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-amber-900 mb-1">Hora Límite para Completar Eval (3 Horas Antes)</label>
+                                    <input type="text" id="inv-equipo-limite-display" readonly placeholder="Selecciona fecha de calibración..."
+                                        class="w-full px-3 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-950 font-bold text-xs">
+                                    <input type="hidden" id="inv-equipo-limite-iso">
+                                </div>
+                            </div>
+
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <label class="block text-xs font-bold text-slate-700">Seleccionar Miembros del Equipo que Deben Asistir *</label>
+                                    <label class="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 cursor-pointer">
+                                        <input type="checkbox" id="chk-inv-seleccionar-todos" onchange="toggleSeleccionarTodosEquipo(this.checked)" class="rounded text-purple-600">
+                                        Seleccionar todos
+                                    </label>
+                                </div>
+                                <div id="lista-checkboxes-equipo-calib" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"></div>
+                            </div>
+
                             <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración *</label>
-                                <input type="datetime-local" id="inv-equipo-fecha-calib" required onchange="calcularPlazoEquipo3HorasAntes()"
-                                    class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-purple-600 outline-none">
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Correos Adicionales (Separados por coma, opcional)</label>
+                                <input type="text" id="inv-equipo-correos-extra" placeholder="invitado1@empresa.com, invitado2@empresa.com"
+                                    class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-purple-600 outline-none">
                             </div>
-                            <div>
-                                <label class="block text-xs font-bold text-amber-900 mb-1">Hora Límite para Completar Eval (3 Horas Antes)</label>
-                                <input type="text" id="inv-equipo-limite-display" readonly placeholder="Selecciona fecha de calibración..."
-                                    class="w-full px-3 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-950 font-bold text-xs">
-                                <input type="hidden" id="inv-equipo-limite-iso">
+
+                            <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                                <button type="button" onclick="cerrarModalInvitacionSesion()"
+                                    class="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                    Cancelar
+                                </button>
+                                <button type="submit" id="btn-enviar-inv-equipo"
+                                    class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-6 py-2.5 rounded-xl text-xs shadow-md transition flex items-center gap-2">
+                                    <i data-lucide="send" class="w-4 h-4"></i> Enviar Invitación General al Equipo
+                                </button>
                             </div>
-                        </div>
-
-                        <div class="space-y-2">
-                            <div class="flex items-center justify-between">
-                                <label class="block text-xs font-bold text-slate-700">Seleccionar Miembros del Equipo que Deben Asistir *</label>
-                                <label class="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 cursor-pointer">
-                                    <input type="checkbox" id="chk-inv-seleccionar-todos" onchange="toggleSeleccionarTodosEquipo(this.checked)" class="rounded text-purple-600">
-                                    Seleccionar todos
-                                </label>
-                            </div>
-                            <div id="lista-checkboxes-equipo-calib" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"></div>
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">Correos Adicionales (Separados por coma, opcional)</label>
-                            <input type="text" id="inv-equipo-correos-extra" placeholder="invitado1@empresa.com, invitado2@empresa.com"
-                                class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-purple-600 outline-none">
-                        </div>
-
-                        <div class="flex justify-end pt-3 border-t border-slate-200">
-                            <button type="submit" id="btn-enviar-inv-equipo"
-                                class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-6 py-2.5 rounded-xl text-xs shadow-md transition flex items-center gap-2">
-                                <i data-lucide="send" class="w-4 h-4"></i> Enviar Invitación General al Equipo
-                            </button>
-                        </div>
-                    </form>
+                        </form>
+                    </div>
                 </div>
             </section>
 <section id="tab-ver-evaluaciones" class="hidden space-y-6">
@@ -5784,6 +5780,570 @@ function actualizarVisibilidadBotonesBorradoMasivo() {
              if (window.lucide) lucide.createIcons();
          }
      }
+// =========================================================================
+        // ACTUALIZACIÓN MÓDULO UNIFICADO DE CALIBRACIONES
+        // =========================================================================
+        function inicializarVistaCalibracion() {
+            const autorizadoCrear = puedeCrearSesionCalibracion();
+            const autorizadoQueues = puedeAccederYUsarQueuesCalibracion();
+
+            const btnCrear = document.getElementById('btn-subtab-calib-crear');
+            const btnQueues = document.getElementById('btn-subtab-calib-queues');
+
+            if (btnCrear) btnCrear.classList.toggle('hidden', !autorizadoCrear);
+            if (btnQueues) btnQueues.classList.toggle('hidden', !autorizadoQueues);
+
+            if (autorizadoCrear) {
+                poblarSelectorLideresCalibracion();
+                poblarSelectoresInvitacionCalibracion();
+                renderizarTablaSesionesEnlistadas();
+            }
+
+            renderizarListaMisCalibraciones();
+            renderizarQueuesCalibracion();
+            cambiarSubtabCalibracion('ver');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function cambiarSubtabCalibracion(subtab) {
+            if (subtab === 'crear' && !puedeCrearSesionCalibracion()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Denegado',
+                    `Tu rol (<strong>${perfilActual?.rol || 'Actual'}</strong>) no cuenta con permisos autorizados para configurar o enviar invitaciones de calibración.`,
+                    'warning'
+                );
+                return;
+            }
+
+            if (subtab === 'queues' && !puedeAccederYUsarQueuesCalibracion()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Restringido a Queues de Calibración',
+                    'Para acceder a las <strong>Queues de Calibración</strong> como analista QA debes haber sido explícitamente invitado a una sesión de calibración.',
+                    'warning'
+                );
+                return;
+            }
+
+            const subtabs = ['ver', 'crear', 'queues'];
+            subtabs.forEach(s => {
+                const panel = document.getElementById(`subtab-calib-${s}`);
+                const btn = document.getElementById(`btn-subtab-calib-${s}`);
+                const activo = (s === subtab);
+                if (panel) panel.classList.toggle('hidden', !activo);
+                if (btn && !btn.classList.contains('hidden')) {
+                    btn.className = activo
+                        ? 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-700 text-white shadow-sm transition flex items-center gap-1.5'
+                        : 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 transition flex items-center gap-1.5';
+                }
+            });
+
+            if (subtab === 'ver') renderizarListaMisCalibraciones();
+            if (subtab === 'queues') renderizarQueuesCalibracion();
+            if (subtab === 'crear' && puedeCrearSesionCalibracion()) {
+                poblarSelectoresInvitacionCalibracion();
+                renderizarTablaSesionesEnlistadas();
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function abrirInvitacionParaEvaluacion(numeroEval, canalQueue = '') {
+            if (!puedeGestionarYModificarCalibracion() && !puedeCrearSesionCalibracion()) {
+                alert('No tienes permisos para enviar invitaciones de calibración.');
+                return;
+            }
+
+            cambiarSubtabCalibracion('crear');
+            const idxEncontrado = sesionesCalibracionEnlistadas.findIndex(
+                s => Number(s.numero_evaluacion) === Number(numeroEval)
+            );
+            if (idxEncontrado !== -1) {
+                abrirModalInvitacionDesdeFila(idxEncontrado, 'equipo');
+            } else {
+                mostrarPopUpAvisoCalibracion(
+                    'Sesión No Encontrada en Lista',
+                    `No se encontró una sesión cargada con la evaluación <strong>#${numeroEval}</strong>. Primero cárgala y asígnale el número de evaluación.`,
+                    'warning'
+                );
+            }
+        }
+
+        function renderizarTablaSesionesEnlistadas() {
+            const tbody = document.getElementById('tbody-sesiones-calibracion-enlistadas');
+            const badgeCount = document.getElementById('badge-count-sesiones-enlistadas');
+            if (!tbody) return;
+
+            if (badgeCount) badgeCount.textContent = sesionesCalibracionEnlistadas.length;
+
+            if (sesionesCalibracionEnlistadas.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-slate-400">No hay sesiones cargadas aún.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = sesionesCalibracionEnlistadas.map((ses, idx) => {
+                const tieneNumero = Boolean(ses.numero_evaluacion && Number(ses.numero_evaluacion) > 0);
+                const esActiva = sesionCalibracionActiva && (
+                    (ses.session_uid && sesionCalibracionActiva.session_uid === ses.session_uid) ||
+                    (tieneNumero && Number(sesionCalibracionActiva.numero_evaluacion) === Number(ses.numero_evaluacion))
+                );
+
+                const badgeNumEval = tieneNumero
+                    ? `<span class="font-mono font-extrabold text-purple-800 bg-purple-100/80 border border-purple-200 px-2.5 py-0.5 rounded">#${ses.numero_evaluacion}</span>`
+                    : `<span class="text-[11px] font-semibold text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-0.5 rounded">Sin asignar</span>`;
+
+                return `
+                    <tr class="hover:bg-purple-50/40 ${esActiva ? 'bg-purple-50/70' : ''}">
+                        <td class="py-2.5 px-4 font-bold text-slate-800">${ses.lider}</td>
+                        <td class="py-2.5 px-4">${badgeNumEval}</td>
+                        <td class="py-2.5 px-4">
+                            <span class="bg-purple-100 text-purple-900 px-2.5 py-0.5 rounded font-bold">${ses.queue_calibracion}</span>
+                        </td>
+                        <td class="py-2.5 px-4 text-right">
+                            <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                <button type="button" onclick="asignarNumeroEvaluacionASesion(${idx})"
+                                    class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold transition flex items-center gap-1">
+                                    <i data-lucide="hash" class="w-3.5 h-3.5"></i> ${tieneNumero ? 'Editar # de Evaluación' : 'Agregar # de Evaluación'}
+                                </button>
+                                <button type="button" onclick="abrirModalInvitacionDesdeFila(${idx}, 'lider')"
+                                    class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold transition flex items-center gap-1">
+                                    <i data-lucide="user-check" class="w-3.5 h-3.5"></i> Enviar Invitación a Líderes
+                                </button>
+                                <button type="button" onclick="abrirModalInvitacionDesdeFila(${idx}, 'equipo')"
+                                    class="px-2.5 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-bold transition flex items-center gap-1 shadow-2xs">
+                                    <i data-lucide="users" class="w-3.5 h-3.5"></i> Enviar Invitación General
+                                </button>
+                                <button type="button" onclick="eliminarSesionEnlistada(${idx})" title="Eliminar fila"
+                                    class="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold transition">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            if (window.lucide) lucide.createIcons();
+        }
+
+        async function cargarEvaluacionParaCalibracion() {
+            if (!puedeCrearSesionCalibracion()) {
+                mostrarPopUpAvisoCalibracion(
+                    'Acceso Denegado',
+                    `El rol <strong>${perfilActual?.rol}</strong> no está autorizado para crear nuevas sesiones de calibración.`,
+                    'warning'
+                );
+                return;
+            }
+
+            const lider = document.getElementById('calib-select-lider').value;
+            const queueCalibSeleccionada = document.getElementById('calib-select-queue').value;
+
+            if (!lider) {
+                mostrarPopUpAvisoCalibracion('Campo Requerido', 'Por favor selecciona el <strong>Líder</strong> participante de la calibración.', 'warning');
+                return;
+            }
+            if (!queueCalibSeleccionada) {
+                mostrarPopUpAvisoCalibracion('Campo Requerido', 'Selecciona la <strong>Queue de calibración</strong> a la que pertenecerá esta sesión.', 'warning');
+                return;
+            }
+
+            const nuevaSesion = {
+                session_uid: `ses_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                id_original: null,
+                lider: lider,
+                numero_evaluacion: null,
+                queue_original: queueCalibSeleccionada,
+                queue_calibracion: queueCalibSeleccionada,
+                rosterCod: '',
+                agenteNombre: 'Pendiente de asignar # de evaluación',
+                codigoSiteText: '-',
+                lideresText: '-',
+                skill_id: null,
+                skillNombre: '-',
+                formulario_id: null,
+                formNombre: '-',
+                id_interaccion_audio: '',
+                fecha_interaccion: '',
+                jerarquia: null
+            };
+
+            sesionesCalibracionEnlistadas.unshift(nuevaSesion);
+            guardarSesionesEnlistadasLocal();
+
+            document.getElementById('calib-select-lider').value = '';
+            document.getElementById('calib-select-queue').value = '';
+
+            renderizarTablaSesionesEnlistadas();
+        }
+
+        async function asignarNumeroEvaluacionASesion(idx) {
+            const ses = sesionesCalibracionEnlistadas[idx];
+            if (!ses) return;
+
+            const valorActual = ses.numero_evaluacion ? String(ses.numero_evaluacion) : '';
+            const entrada = prompt(`Ingresa el # de Evaluación para la sesión con ${ses.lider} (Queue: ${ses.queue_calibracion}):`, valorActual);
+            if (entrada === null) return;
+
+            const numEval = parseInt(entrada.trim(), 10);
+            if (!numEval || numEval < 1) {
+                mostrarPopUpAvisoCalibracion('Número Inválido', 'Debes ingresar un <strong>Número de Evaluación (#)</strong> válido mayor a 0.', 'warning');
+                return;
+            }
+
+            let evalEncontrada = evaluacionesCache.find(e => Number(e.numero_evaluacion) === numEval);
+
+            if (!evalEncontrada) {
+                const { data } = await sb.from('evaluaciones')
+                    .select('*, agente:usuarios!evaluaciones_agente_id_fkey(nombre_completo, site, codigo_empleado, supervisor_id), qa:usuarios!evaluaciones_qa_id_fkey(nombre_completo)')
+                    .eq('numero_evaluacion', numEval)
+                    .maybeSingle();
+                evalEncontrada = data;
+            }
+
+            if (!evalEncontrada) {
+                mostrarPopUpAvisoCalibracion('Evaluación No Encontrada', `No se encontró ninguna evaluación con el número <strong>#${numEval}</strong>.`, 'warning');
+                return;
+            }
+
+            const queueOriginalNorm = normalizarNombreQueueCalib(evalEncontrada.canal);
+            const queueCalibNorm = normalizarNombreQueueCalib(ses.queue_calibracion);
+
+            if (queueOriginalNorm !== queueCalibNorm) {
+                mostrarPopUpAvisoCalibracion(
+                    'Error de Validación de Queue',
+                    `Las queues entre la sesión (<strong>${ses.queue_calibracion}</strong>) y la evaluación #${numEval} (<strong>${evalEncontrada.canal}</strong>) no coinciden.`,
+                    'warning'
+                );
+                return;
+            }
+
+            let rosterCod = '';
+            let agenteNombre = 'Sin asignar';
+            let codigoSiteText = 'Se llena desde Roster';
+            let lideresText = 'Se llena desde Roster';
+
+            if (evalEncontrada.evidencia_url_o_texto && evalEncontrada.evidencia_url_o_texto.startsWith('ROSTER:')) {
+                rosterCod = evalEncontrada.evidencia_url_o_texto.split('|')[0].replace('ROSTER:', '').trim();
+                const ag = ROSTER_DATA_PRUEBA.find(x => x.codigo === rosterCod);
+                if (ag) {
+                    agenteNombre = `${ag.nombre} (${ag.codigo})`;
+                    codigoSiteText = `${ag.codigo} | ${ag.skill} (${ag.rol}) | Site: ${ag.site}`;
+                    lideresText = `Sup: ${ag.supervisor} | Mgr: ${ag.manager} | Client: ${ag.client}`;
+                } else {
+                    const partes = evalEncontrada.evidencia_url_o_texto.split('|').map(s => s.trim());
+                    agenteNombre = partes[1] || rosterCod;
+                    codigoSiteText = partes[3] || '';
+                    lideresText = partes[2] || '';
+                }
+            } else if (evalEncontrada.agente) {
+                agenteNombre = evalEncontrada.agente.nombre_completo;
+                codigoSiteText = `${evalEncontrada.agente.codigo_empleado || ''} | Site: ${evalEncontrada.agente.site || 'N/A'}`;
+            }
+
+            const selSkillEl = document.getElementById('eval-skill');
+            const skillOpt = Array.from(selSkillEl?.options || []).find(o => o.value === evalEncontrada.skill_id);
+            const skillNombre = skillOpt ? skillOpt.text : (evalEncontrada.skill_id || 'N/A');
+
+            const formObj = rubricasCache.find(f => f.id === evalEncontrada.formulario_id);
+            const formNombre = formObj ? formObj.nombre_form : 'Estándar';
+            const jerarquia = obtenerCadenaJerarquiaEvaluacion(evalEncontrada, ses.lider);
+
+            sesionesCalibracionEnlistadas[idx] = {
+                ...ses,
+                id_original: evalEncontrada.id,
+                numero_evaluacion: evalEncontrada.numero_evaluacion,
+                queue_original: evalEncontrada.canal,
+                rosterCod: rosterCod,
+                agenteNombre: agenteNombre,
+                codigoSiteText: codigoSiteText,
+                lideresText: lideresText,
+                skill_id: evalEncontrada.skill_id,
+                skillNombre: skillNombre,
+                formulario_id: evalEncontrada.formulario_id,
+                formNombre: formNombre,
+                id_interaccion_audio: evalEncontrada.id_interaccion_audio || '',
+                fecha_interaccion: evalEncontrada.fecha_interaccion || '',
+                jerarquia: jerarquia
+            };
+
+            guardarSesionesEnlistadasLocal();
+            sesionCalibracionActiva = sesionesCalibracionEnlistadas[idx];
+
+            mostrarPreviewSesionCalibracion(sesionCalibracionActiva);
+            renderizarTablaSesionesEnlistadas();
+            renderizarQueuesCalibracion();
+        }
+
+        function abrirModalInvitacionDesdeFila(idx, tipoInvitacion) {
+            const ses = sesionesCalibracionEnlistadas[idx];
+            if (!ses) return;
+
+            if (!ses.numero_evaluacion || Number(ses.numero_evaluacion) <= 0) {
+                mostrarPopUpAvisoCalibracion(
+                    '# de Evaluación Requerido',
+                    'Aún no se ha asignado un <strong># de Evaluación</strong> a esta sesión. Por favor haz clic primero en <strong>"Agregar # de Evaluación"</strong> antes de enviar la invitación.',
+                    'warning'
+                );
+                return;
+            }
+
+            poblarSelectoresInvitacionCalibracion();
+            document.getElementById('modal-inv-sesion-idx').value = idx;
+
+            const formLider = document.getElementById('form-invitacion-lider');
+            const formEquipo = document.getElementById('form-invitacion-equipo');
+            const tituloEl = document.getElementById('modal-inv-calib-titulo');
+            const subtituloEl = document.getElementById('modal-inv-calib-subtitulo');
+
+            subtituloEl.textContent = `Sesión: Eval #${ses.numero_evaluacion} · Queue: ${ses.queue_calibracion} · Líder: ${ses.lider}`;
+
+            if (tipoInvitacion === 'lider') {
+                tituloEl.textContent = '1. Invitación Líder de Calibración';
+                formLider.reset();
+                document.getElementById('inv-lider-fecha-limite-display').value = '';
+                formLider.classList.remove('hidden');
+                formEquipo.classList.add('hidden');
+
+                const selLider = document.getElementById('inv-lider-usuario');
+                const nombreLiderLimpio = ses.lider.split('(')[0].trim().toLowerCase();
+                const optLider = Array.from(selLider.options).find(o =>
+                    (o.dataset.nombre || o.text).toLowerCase().includes(nombreLiderLimpio)
+                );
+                if (optLider) {
+                    selLider.value = optLider.value;
+                    actualizarCorreoLiderSeleccionado();
+                }
+
+                const selTipo = document.getElementById('inv-lider-tipo');
+                const optTipo = Array.from(selTipo.options).find(o =>
+                    normalizarNombreQueueCalib(o.value) === normalizarNombreQueueCalib(ses.queue_calibracion)
+                );
+                if (optTipo) selTipo.value = optTipo.value;
+            } else {
+                tituloEl.textContent = '2. Invitación General al Equipo';
+                formEquipo.reset();
+                document.getElementById('inv-equipo-limite-display').value = '';
+                toggleSeleccionarTodosEquipo(false);
+
+                document.getElementById('inv-equipo-num-eval').value = ses.numero_evaluacion;
+                document.getElementById('inv-equipo-num-eval-display').value = `#${ses.numero_evaluacion} (${ses.queue_calibracion})`;
+
+                formEquipo.classList.remove('hidden');
+                formLider.classList.add('hidden');
+            }
+
+            document.getElementById('modal-invitacion-sesion-calib').classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function cerrarModalInvitacionSesion() {
+            document.getElementById('modal-invitacion-sesion-calib').classList.add('hidden');
+        }
+
+        function limpiarContextoCalibracion() {
+            sesionCalibracionActiva = null;
+            document.getElementById('calib-preview-card').classList.add('hidden');
+            document.getElementById('calib-select-lider').value = '';
+            document.getElementById('calib-select-queue').value = '';
+            renderizarTablaSesionesEnlistadas();
+            renderizarQueuesCalibracion();
+        }
+
+        function irAActualizarSesionCalibracion() {
+            cerrarModalResetCalibracion();
+            if (!sesionCalibracionActiva) return;
+            cambiarSubtabCalibracion('crear');
+            const selLider = document.getElementById('calib-select-lider');
+            const selQueue = document.getElementById('calib-select-queue');
+            if (selLider) selLider.value = sesionCalibracionActiva.lider || '';
+            if (selQueue) selQueue.value = sesionCalibracionActiva.queue_calibracion || '';
+        }
+
+        async function ejecutarResetCalibracionSeleccionada() {
+            if (!sesionCalibracionActiva) return;
+
+            const numEvalSesion = sesionCalibracionActiva.numero_evaluacion;
+            if (!confirm(`¿Confirmas que deseas eliminar la sesión de calibración creada (Ref Eval #${numEvalSesion}) para iniciar desde cero?`)) {
+                return;
+            }
+
+            sesionesCalibracionEnlistadas = sesionesCalibracionEnlistadas.filter(
+                s => Number(s.numero_evaluacion) !== Number(numEvalSesion)
+            );
+            guardarSesionesEnlistadasLocal();
+
+            sesionCalibracionActiva = null;
+            esEdicionCalibracionActiva = false;
+
+            const selLider = document.getElementById('calib-select-lider');
+            const selQueue = document.getElementById('calib-select-queue');
+            if (selLider) selLider.value = '';
+            if (selQueue) selQueue.value = '';
+            document.getElementById('calib-preview-card')?.classList.add('hidden');
+
+            cerrarModalResetCalibracion();
+            renderizarTablaSesionesEnlistadas();
+            renderizarQueuesCalibracion();
+            mostrarPopUpAvisoCalibracion(
+                'Sesión Eliminada',
+                `La sesión de calibración (Ref Eval <strong>#${numEvalSesion}</strong>) ha sido eliminada y reseteada desde cero.`,
+                'info'
+            );
+        }
+
+        // Reemplazar listeners de envío de invitaciones en el modal unificado
+        (function registrarListenersInvitacionModal() {
+            const oldFormLider = document.getElementById('form-invitacion-lider');
+            if (oldFormLider) {
+                const newFormLider = oldFormLider.cloneNode(true);
+                oldFormLider.parentNode.replaceChild(newFormLider, oldFormLider);
+                newFormLider.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const idx = parseInt(document.getElementById('modal-inv-sesion-idx').value, 10);
+                    const ses = sesionesCalibracionEnlistadas[idx];
+                    if (!ses || !ses.numero_evaluacion) {
+                        alert('Asigna primero el # de Evaluación a esta sesión.');
+                        return;
+                    }
+
+                    const sel = document.getElementById('inv-lider-usuario');
+                    const opt = sel.options[sel.selectedIndex];
+                    const correoLider = document.getElementById('inv-lider-correo').value.trim();
+                    const tipoCalib = document.getElementById('inv-lider-tipo').value;
+                    const fechaCalibVal = document.getElementById('inv-lider-fecha-calib').value;
+                    const fechaLimiteTexto = document.getElementById('inv-lider-fecha-limite-display').value;
+                    const notas = document.getElementById('inv-lider-notas').value.trim();
+
+                    if (!opt || !correoLider || !fechaCalibVal) {
+                        alert('Completa todos los campos obligatorios.');
+                        return;
+                    }
+
+                    const btn = document.getElementById('btn-enviar-inv-lider');
+                    btn.disabled = true;
+                    btn.textContent = 'Enviando invitación...';
+
+                    const fechaCalibTexto = new Date(fechaCalibVal).toLocaleString('es-HN', {
+                        weekday: 'short', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit'
+                    });
+
+                    const payload = {
+                        tipo_envio: 'invitacion_calibracion_lider',
+                        numero_evaluacion: ses.numero_evaluacion,
+                        correo_lider: correoLider,
+                        correo_destino: correoLider,
+                        nombre_lider: opt.dataset.nombre || opt.text,
+                        tipo_calibracion: tipoCalib,
+                        fecha_hora_calibracion: fechaCalibTexto,
+                        fecha_hora_limite_envio_eval: fechaLimiteTexto,
+                        notas_adicionales: notas,
+                        enviado_por: `${perfilActual.nombre_completo} (${perfilActual.correo})`
+                    };
+
+                    if (AUDIT_DELETE_WEBHOOK_URL && AUDIT_DELETE_WEBHOOK_URL.startsWith('http')) {
+                        await fetch(AUDIT_DELETE_WEBHOOK_URL, {
+                            method: 'POST',
+                            mode: 'no-cors',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        }).catch(() => {});
+                    }
+
+                    btn.disabled = false;
+                    btn.innerHTML = '<i data-lucide="send" class="w-4 h-4"></i> Enviar Invitación al Líder por Correo';
+                    if (window.lucide) lucide.createIcons();
+
+                    cerrarModalInvitacionSesion();
+                    alert(`Invitación enviada a ${correoLider} (Eval #${ses.numero_evaluacion}).\nFecha Calibración: ${fechaCalibTexto}\nLímite envío # de evaluación (7 días hábiles antes): ${fechaLimiteTexto}`);
+                });
+            }
+
+            const oldFormEquipo = document.getElementById('form-invitacion-equipo');
+            if (oldFormEquipo) {
+                const newFormEquipo = oldFormEquipo.cloneNode(true);
+                oldFormEquipo.parentNode.replaceChild(newFormEquipo, oldFormEquipo);
+                newFormEquipo.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const idx = parseInt(document.getElementById('modal-inv-sesion-idx').value, 10);
+                    const ses = sesionesCalibracionEnlistadas[idx];
+                    const numEval = ses?.numero_evaluacion || document.getElementById('inv-equipo-num-eval').value;
+
+                    if (!numEval) {
+                        alert('Asigna primero el # de Evaluación a esta sesión.');
+                        return;
+                    }
+
+                    const fechaCalibVal = document.getElementById('inv-equipo-fecha-calib').value;
+                    const limiteTexto = document.getElementById('inv-equipo-limite-display').value;
+                    const correosExtraRaw = document.getElementById('inv-equipo-correos-extra').value.trim();
+
+                    const seleccionados = Array.from(document.querySelectorAll('.chk-miembro-equipo-calib:checked'))
+                        .map(c => ({ correo: c.value, nombre: c.dataset.nombre }));
+
+                    const extras = correosExtraRaw
+                        ? correosExtraRaw.split(',').map(c => c.trim()).filter(c => c.includes('@')).map(c => ({ correo: c, nombre: c }))
+                        : [];
+
+                    const destinatarios = [...seleccionados, ...extras];
+                    if (destinatarios.length === 0) {
+                        alert('Selecciona al menos un miembro del equipo o ingresa un correo válido.');
+                        return;
+                    }
+
+                    const btn = document.getElementById('btn-enviar-inv-equipo');
+                    btn.disabled = true;
+                    btn.textContent = 'Enviando convocatoria...';
+
+                    const evalRef = evaluacionesCache.find(item => Number(item.numero_evaluacion) === Number(numEval));
+                    const queueDetectada = ses?.queue_calibracion || evalRef?.canal || sesionCalibracionActiva?.canal || 'General';
+                    const fechaCalibTexto = new Date(fechaCalibVal).toLocaleString('es-HN', {
+                        weekday: 'short', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit'
+                    });
+
+                    const payload = {
+                        tipo_envio: 'invitacion_calibracion_equipo',
+                        destinatarios: destinatarios,
+                        correos_lista: destinatarios.map(d => d.correo).join(', '),
+                        numero_evaluacion: numEval,
+                        queue: queueDetectada,
+                        fecha_hora_calibracion: fechaCalibTexto,
+                        fecha_hora_limite_completar: limiteTexto,
+                        regla_plazo: 'Desde este momento pueden crear su evaluación teniendo como límite 3 horas antes de la calibración',
+                        mensaje_cuerpo: `Convocatoria a Sesión de Calibración (Evaluación #${numEval} · Queue ${queueDetectada}) el ${fechaCalibTexto}. Desde este momento ya puedes crear y subir tu evaluación en la plataforma, teniendo como límite máximo el ${limiteTexto} (3 horas previas a la calibración).`,
+                        enviado_por: `${perfilActual.nombre_completo} (${perfilActual.correo})`
+                    };
+
+                    if (AUDIT_DELETE_WEBHOOK_URL && AUDIT_DELETE_WEBHOOK_URL.startsWith('http')) {
+                        await fetch(AUDIT_DELETE_WEBHOOK_URL, {
+                            method: 'POST',
+                            mode: 'no-cors',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        }).catch(() => {});
+                    }
+
+                    convocatoriasCalibracionCache = convocatoriasCalibracionCache.filter(c => Number(c.numero_evaluacion) !== Number(numEval));
+                    convocatoriasCalibracionCache.unshift({
+                        id: `conv_${Date.now()}`,
+                        numero_evaluacion: Number(numEval),
+                        queue: queueDetectada,
+                        fecha_calibracion_iso: new Date(fechaCalibVal).toISOString(),
+                        fecha_calibracion_texto: fechaCalibTexto,
+                        fecha_limite_texto: limiteTexto,
+                        total_invitados: destinatarios.length,
+                        destinatarios: destinatarios,
+                        estado: 'pendiente'
+                    });
+                    guardarConvocatoriasCalibracionLocal();
+
+                    btn.disabled = false;
+                    btn.innerHTML = '<i data-lucide="send" class="w-4 h-4"></i> Enviar Invitación General al Equipo';
+                    cerrarModalInvitacionSesion();
+
+                    alert(`Invitación general enviada a ${destinatarios.length} miembro(s) del equipo para la Evaluación #${numEval}.\nSe ha actualizado el listado de calibraciones pendientes y los grupos por Queue.`);
+                    cambiarSubtabCalibracion('ver');
+                });
+            }
+        })();
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
