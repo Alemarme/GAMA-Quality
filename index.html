@@ -748,23 +748,31 @@
                     </form>
                 </div>
             </section>
+<section id="tab-ver-evaluaciones" class="hidden space-y-6">
+             <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
 
-            <section id="tab-ver-evaluaciones" class="hidden space-y-6">
-                <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-                    <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                        <h2 class="font-bold text-lg text-slate-900">Ver Evaluaciones</h2>
-                        <div class="flex items-center gap-2">
-                            <select id="filtro-estado-eval" onchange="renderizarTablaGlobal()" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white font-medium">
-                                <option value="todas">Todas (Según mi nivel)</option>
-                                <option value="finalizada">Solo Guardado Final</option>
-                                <option value="borrador">Solo Borradores</option>
-                                <option value="iniciada">Solo Iniciadas / Sin Guardar</option>
-                            </select>
-                            <button type="button" onclick="cargarEvaluaciones()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1">
-                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Actualizar
-                            </button>
-                        </div>
-                    </div>
+<div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                     <h2 class="font-bold text-lg text-slate-900">Ver Evaluaciones</h2>
+                     <div class="flex flex-wrap items-center gap-2">
+                         <button type="button" id="btn-borrar-todas-calibraciones" onclick="borrarEvaluacionesMasivo('calibracion')"
+                             class="hidden text-xs bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition shadow-2xs">
+                             <i data-lucide="layers-2" class="w-3.5 h-3.5"></i> Borrar Calibraciones
+                         </button>
+                         <button type="button" id="btn-borrar-todas-evaluaciones" onclick="borrarEvaluacionesMasivo('todas')"
+                             class="hidden text-xs bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition shadow-2xs">
+                             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Borrar Todas
+                         </button>
+                         <select id="filtro-estado-eval" onchange="renderizarTablaGlobal()" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white font-medium">
+                             <option value="todas">Todas (Según mi nivel)</option>
+                             <option value="finalizada">Solo Guardado Final</option>
+                             <option value="borrador">Solo Borradores</option>
+                             <option value="iniciada">Solo Iniciadas / Sin Guardar</option>
+                         </select>
+                         <button type="button" onclick="cargarEvaluaciones()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1">
+                             <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Actualizar
+                         </button>
+                     </div>
+                 </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left border-collapse">
                             <thead>
@@ -5669,6 +5677,113 @@ await finalizarRastreoAuditoriaEvaluacion(true);
             contenedor.classList.remove('hidden');
             if (window.lucide) lucide.createIcons();
         }
+function actualizarVisibilidadBotonesBorradoMasivo() {
+         const btnTodas = document.getElementById('btn-borrar-todas-evaluaciones');
+         const btnCalib = document.getElementById('btn-borrar-todas-calibraciones');
+         if (!btnTodas || !btnCalib || !perfilActual) return;
+
+         const puedeBorrarMasivo = esRolAdminOManager() || esRolSupervisorQA();
+         btnTodas.classList.toggle('hidden', !puedeBorrarMasivo);
+         btnCalib.classList.toggle('hidden', !puedeBorrarMasivo);
+     }
+
+     const _renderizarTablaGlobalOriginal = renderizarTablaGlobal;
+     renderizarTablaGlobal = function () {
+         actualizarVisibilidadBotonesBorradoMasivo();
+         _renderizarTablaGlobalOriginal();
+     };
+
+     async function borrarEvaluacionesMasivo(tipo) {
+         if (!perfilActual || (!esRolAdminOManager() && !esRolSupervisorQA())) {
+             alert('Acceso denegado: Solo Administrador, Manager o Supervisor QA pueden ejecutar un borrado masivo.');
+             return;
+         }
+
+         const objetivos = tipo === 'calibracion'
+             ? evaluacionesCache.filter(ev => Boolean(ev.es_calibracion))
+             : [...evaluacionesCache];
+
+         if (objetivos.length === 0) {
+             alert(tipo === 'calibracion'
+                 ? 'No hay evaluaciones taggeadas como calibración para eliminar.'
+                 : 'No hay evaluaciones registradas para eliminar.');
+             return;
+         }
+
+         const etiqueta = tipo === 'calibracion'
+             ? `TODAS las evaluaciones taggeadas como CALIBRACIÓN (${objetivos.length} registros)`
+             : `TODAS las evaluaciones de la plataforma (${objetivos.length} registros)`;
+
+         const confirmacion1 = confirm(`⚠️ ADVERTENCIA DE BORRADO MASIVO\n\nEstás a punto de eliminar permanentemente ${etiqueta}.\n\n¿Deseas continuar?`);
+         if (!confirmacion1) return;
+
+         const passwordConfirm = prompt('Firma de Seguridad: Ingresa tu contraseña actual para confirmar el borrado masivo:');
+         if (!passwordConfirm) return;
+
+         const { error: authCheckErr } = await sbRegistro.auth.signInWithPassword({
+             email: perfilActual.correo,
+             password: passwordConfirm
+         });
+
+         if (authCheckErr) {
+             alert('Contraseña incorrecta. Operación cancelada.');
+             return;
+         }
+
+         const btnId = tipo === 'calibracion' ? 'btn-borrar-todas-calibraciones' : 'btn-borrar-todas-evaluaciones';
+         const btn = document.getElementById(btnId);
+         const htmlOriginal = btn ? btn.innerHTML : '';
+         if (btn) {
+             btn.disabled = true;
+             btn.textContent = 'Eliminando...';
+         }
+
+         try {
+             const idsAEliminar = objetivos.map(ev => ev.id);
+
+             const logsAuditoria = objetivos.map(ev => ({
+                 numero_evaluacion: ev.numero_evaluacion,
+                 evaluacion_snapshot: ev,
+                 motivo_borrado: tipo === 'calibracion' ? 'Borrado Masivo Calibraciones' : 'Borrado Masivo Total',
+                 evaluacion_referencia_num: null,
+                 justificacion_texto: `Eliminación masiva ejecutada desde Ver Evaluaciones (${tipo})`,
+                 eliminado_por: perfilActual.id,
+                 eliminado_por_nombre: `${perfilActual.nombre_completo} (${perfilActual.codigo_empleado})`,
+                 correo_notificacion: EMAIL_AUDITORIA_BORRADO,
+                 tiempo_proceso_borrado_seg: 1,
+                 captura_pantalla_base64: null
+             }));
+
+             await sb.from('auditoria_eliminaciones').insert(logsAuditoria);
+
+             const { error: delError } = await sb
+                 .from('evaluaciones')
+                 .delete()
+                 .in('id', idsAEliminar);
+
+             if (delError) {
+                 alert('Error al eliminar las evaluaciones: ' + delError.message);
+                 return;
+             }
+
+             if (tipo === 'calibracion') {
+                 sesionesCalibracionEnlistadas = [];
+                 convocatoriasCalibracionCache = [];
+                 sesionCalibracionActiva = null;
+                 guardarSesionesEnlistadasLocal();
+                 guardarConvocatoriasCalibracionLocal();
+             }
+
+             await cargarEvaluaciones();
+             alert(`Se eliminaron correctamente ${objetivos.length} evaluacion(es).`);
+         } finally {
+             if (btn) {
+                 btn.disabled = false;
+                 btn.innerHTML = htmlOriginal;
+             }
+             if (window.lucide) lucide.createIcons();
+         }
+     }
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
