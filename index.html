@@ -7184,7 +7184,268 @@ procesarGuardadoEvaluacion = async function (estadoDestino) {
 
     return _procesarGuardadoEvaluacionPrev(estadoDestino);
 };
+// =========================================================================
+// CORRECCIÓN INTEGRAL: LÍDER EN CONVOCATORIA + QUEUE TL (CHAT TL / VOICE TL)
+// =========================================================================
 
+// 1. Registrar al líder en convocatoriasCalibracionCache al enviar "Invitación Líder de Calibración"
+(function registrarConvocatoriaAlEnviarLider() {
+    const formLider = document.getElementById('form-invitacion-lider');
+    if (!formLider) return;
+
+    formLider.addEventListener('submit', () => {
+        const idx = parseInt(document.getElementById('modal-inv-sesion-idx')?.value, 10);
+        const ses = !Number.isNaN(idx) ? sesionesCalibracionEnlistadas[idx] : null;
+        const correoLider = document.getElementById('inv-lider-correo')?.value.trim();
+        const fechaCalibVal = document.getElementById('inv-lider-fecha-calib')?.value;
+        const limiteTexto = document.getElementById('inv-lider-fecha-limite-display')?.value || '';
+
+        if (!ses || !ses.numero_evaluacion || !correoLider || !fechaCalibVal) return;
+
+        ses.correo_lider = correoLider;
+        guardarSesionesEnlistadasLocal();
+
+        const fechaCalibTexto = new Date(fechaCalibVal).toLocaleString('es-HN', {
+            weekday: 'short', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit'
+        });
+
+        const existenteIdx = convocatoriasCalibracionCache.findIndex(
+            c => Number(c.numero_evaluacion) === Number(ses.numero_evaluacion)
+        );
+
+        const destLider = {
+            correo: correoLider,
+            nombre: ses.lider.split('(')[0].trim(),
+            es_lider: true
+        };
+
+        if (existenteIdx !== -1) {
+            const listaPrev = Array.isArray(convocatoriasCalibracionCache[existenteIdx].destinatarios)
+                ? convocatoriasCalibracionCache[existenteIdx].destinatarios
+                : [];
+            const yaEsta = listaPrev.some(d => (d.correo || '').toLowerCase() === correoLider.toLowerCase());
+            if (!yaEsta) listaPrev.push(destLider);
+
+            convocatoriasCalibracionCache[existenteIdx] = {
+                ...convocatoriasCalibracionCache[existenteIdx],
+                queue: ses.queue_calibracion || convocatoriasCalibracionCache[existenteIdx].queue,
+                lider_sesion: ses.lider,
+                correo_lider: correoLider,
+                fecha_calibracion_iso: new Date(fechaCalibVal).toISOString(),
+                fecha_calibracion_texto: fechaCalibTexto,
+                destinatarios: listaPrev
+            };
+        } else {
+            convocatoriasCalibracionCache.unshift({
+                id: `conv_${Date.now()}`,
+                numero_evaluacion: Number(ses.numero_evaluacion),
+                queue: ses.queue_calibracion || 'Voice',
+                lider_sesion: ses.lider,
+                correo_lider: correoLider,
+                fecha_calibracion_iso: new Date(fechaCalibVal).toISOString(),
+                fecha_calibracion_texto: fechaCalibTexto,
+                fecha_limite_texto: limiteTexto,
+                total_invitados: 1,
+                destinatarios: [destLider],
+                estado: 'pendiente'
+            });
+        }
+        guardarConvocatoriasCalibracionLocal();
+    });
+})();
+
+// 2. Reconocer al líder de la sesión por nombre, correo o referencia en evaluación
+esLiderDeLaSesionCalibracion = function (ses) {
+    if (!perfilActual || !ses) return false;
+    const nombreActual = (perfilActual.nombre_completo || '').trim().toLowerCase();
+    const correoActual = (perfilActual.correo || '').trim().toLowerCase();
+
+    const liderTexto = String(ses.lider || ses.lider_sesion || '').split('(')[0].trim().toLowerCase();
+    if (liderTexto && liderTexto !== 'líder de calibración' && nombreActual && (
+        liderTexto === nombreActual ||
+        liderTexto.includes(nombreActual) ||
+        nombreActual.includes(liderTexto)
+    )) {
+        return true;
+    }
+
+    if (ses.correo_lider && correoActual && String(ses.correo_lider).trim().toLowerCase() === correoActual) {
+        return true;
+    }
+
+    if (ses.numero_evaluacion) {
+        const convMatch = convocatoriasCalibracionCache.find(c => Number(c.numero_evaluacion) === Number(ses.numero_evaluacion));
+        if (convMatch) {
+            const liderConv = String(convMatch.lider_sesion || '').split('(')[0].trim().toLowerCase();
+            if (liderConv && nombreActual && (liderConv.includes(nombreActual) || nombreActual.includes(liderConv))) return true;
+            if (convMatch.correo_lider && correoActual && convMatch.correo_lider.toLowerCase() === correoActual) return true;
+        }
+    }
+
+    return false;
+};
+
+// 3. Reconstruir sesiones permitidas conservando la Queue exacta (incluyendo TL) y los datos del líder
+obtenerSesionesCalibracionPermitidasParaUsuario = function () {
+    if (tieneVisionGlobalCalibracion()) {
+        return sesionesCalibracionEnlistadas;
+    }
+
+    const nombreActual = (perfilActual?.nombre_completo || '').trim().toLowerCase();
+    const correoActual = (perfilActual?.correo || '').trim().toLowerCase();
+    const invitaciones = obtenerInvitacionesCalibracionParaUsuarioActual();
+    const numsInvitados = new Set(invitaciones.map(i => Number(i.numero_evaluacion)));
+
+    const sesionesFiltradas = sesionesCalibracionEnlistadas
+        .filter(s =>
+            (s.numero_evaluacion && numsInvitados.has(Number(s.numero_evaluacion))) ||
+            esLiderDeLaSesionCalibracion(s) ||
+            (nombreActual && (s.lider || '').toLowerCase().includes(nombreActual))
+        )
+        .map(s => {
+            const conv = invitaciones.find(i => Number(i.numero_evaluacion) === Number(s.numero_evaluacion));
+            return conv ? { ...s, queue_calibracion: conv.queue || s.queue_calibracion } : s;
+        });
+
+    invitaciones.forEach(inv => {
+        const yaExiste = sesionesFiltradas.some(s => Number(s.numero_evaluacion) === Number(inv.numero_evaluacion));
+        if (!yaExiste) {
+            const evalBase = evaluacionesCache.find(e => Number(e.numero_evaluacion) === Number(inv.numero_evaluacion));
+            const queueExacta = inv.queue || evalBase?.canal || 'Voice';
+            const infoQ = analizarQueueYVariante(queueExacta, evalBase?.subtipo_evaluacion || '');
+
+            sesionesFiltradas.push({
+                id_original: evalBase?.id || null,
+                lider: inv.lider_sesion || (correoActual ? `${perfilActual.nombre_completo} (${perfilActual.rol})` : 'Líder de Calibración'),
+                correo_lider: inv.correo_lider || '',
+                numero_evaluacion: Number(inv.numero_evaluacion),
+                queue_original: infoQ.canalBase,
+                queue_calibracion: infoQ.etiquetaCompleta,
+                rosterCod: '',
+                agenteNombre: evalBase ? obtenerDatosAgenteDeEvaluacion(evalBase).nombre : 'Asignado en sesión',
+                codigoSiteText: '',
+                lideresText: '',
+                skill_id: evalBase?.skill_id || null,
+                skillNombre: 'Campaña asignada',
+                formulario_id: evalBase?.formulario_id || null,
+                formNombre: 'Estándar',
+                id_interaccion_audio: evalBase?.id_interaccion_audio || '',
+                fecha_interaccion: evalBase?.fecha_interaccion || '',
+                jerarquia: evalBase ? obtenerCadenaJerarquiaEvaluacion(evalBase, inv.lider_sesion || '') : null
+            });
+        }
+    });
+
+    return sesionesFiltradas;
+};
+
+// 4. Desbloquear la tarjeta de Queue correcta (ej. Chat en Vivo -> Crear nueva TL)
+renderizarQueuesCalibracion = function () {
+    const grid = document.getElementById('grid-queues-calibracion');
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    const banner = document.getElementById('calib-queues-banner-info');
+    const btnLimpiar = document.getElementById('btn-limpiar-calib-ctx');
+    const btnResetear = document.getElementById('btn-resetear-sesion-calib');
+    const esGestorCalib = puedeGestionarYModificarCalibracion();
+    const sesionesPermitidas = obtenerSesionesCalibracionPermitidasParaUsuario();
+
+    if (btnResetear) btnResetear.classList.toggle('hidden', !esGestorCalib);
+
+    if (sesionCalibracionActiva) {
+        banner.innerHTML = `Sesión Activa: Eval <strong>#${sesionCalibracionActiva.numero_evaluacion}</strong> · Queue: <strong>${sesionCalibracionActiva.queue_calibracion || sesionCalibracionActiva.queue_original}</strong> · Agente: <strong>${sesionCalibracionActiva.agenteNombre}</strong> · Líder: <strong>${sesionCalibracionActiva.lider}</strong>`;
+        btnLimpiar.classList.remove('hidden');
+    } else if (sesionesPermitidas.length > 0) {
+        banner.innerHTML = `Tienes <strong>${sesionesPermitidas.length}</strong> sesión(es) de calibración habilitada(s) en sus respectivas Queues.`;
+        btnLimpiar.classList.add('hidden');
+    } else {
+        banner.textContent = esRolQA()
+            ? 'No tienes sesiones de calibración invitadas actualmente.'
+            : 'Ninguna sesión cargada aún. Configura una en "Crear Sesión de Calibración".';
+        btnLimpiar.classList.add('hidden');
+    }
+
+    actualizarPanelJerarquiaCalibracion();
+
+    QUEUES_CALIBRACION.forEach(cat => {
+        const infoCat = analizarQueueYVariante(cat.canal);
+        const sesionesDeEstaQueue = sesionesPermitidas.filter(s => {
+            const infoSes = analizarQueueYVariante(s.queue_calibracion || s.queue_original);
+            return infoSes.canalBase === infoCat.canalBase;
+        });
+
+        const queueHabilitadaParaUsuario = esGestorCalib || sesionesDeEstaQueue.length > 0;
+
+        const linksHtml = cat.subcategorias.map(sub => {
+            const esTL = sub.includes('TL');
+            const habilitadoSub = esGestorCalib || sesionesDeEstaQueue.some(s => {
+                const infoSes = analizarQueueYVariante(s.queue_calibracion || s.queue_original);
+                return infoSes.esTL === esTL;
+            });
+
+            if (!queueHabilitadaParaUsuario || !habilitadoSub) {
+                return `<div class="w-full px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-between cursor-not-allowed">
+                    <span>${sub}</span>
+                    <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                </div>`;
+            }
+
+            return `<button type="button" onclick="iniciarCalibracionDesdeQueue('${cat.canal}', '${sub}')"
+                class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${esTL ? 'bg-fuchsia-100/80 text-fuchsia-900 border-fuchsia-300 hover:bg-fuchsia-700' : 'bg-white text-purple-900 border-purple-200 hover:bg-purple-700'} hover:text-white border transition flex items-center justify-between group shadow-2xs">
+                <span>${sub}</span>
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-purple-400 group-hover:text-white"></i>
+            </button>`;
+        }).join('');
+
+        const badgeSesionesQueue = sesionesDeEstaQueue.length > 0
+            ? `<span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">${sesionesDeEstaQueue.length} sesión(es)</span>`
+            : `<span class="text-[10px] font-bold uppercase tracking-wider ${queueHabilitadaParaUsuario ? 'text-purple-600' : 'text-slate-400'}">${queueHabilitadaParaUsuario ? 'Calibración' : 'Sin invitación'}</span>`;
+
+        grid.innerHTML += `
+            <div class="bg-purple-50/75 rounded-2xl border-2 ${sesionesDeEstaQueue.length > 0 ? 'border-purple-400' : 'border-purple-200'} ${!queueHabilitadaParaUsuario ? 'opacity-60' : ''} p-5 shadow-sm transition flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-10 h-10 rounded-xl ${queueHabilitadaParaUsuario ? 'bg-purple-200/80 text-purple-800' : 'bg-slate-200 text-slate-500'} flex items-center justify-center">
+                            <i data-lucide="${cat.icono}" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-purple-950 text-sm">${cat.titulo}</h3>
+                            ${badgeSesionesQueue}
+                        </div>
+                    </div>
+                    <div class="space-y-2">${linksHtml}</div>
+                </div>
+            </div>`;
+    });
+
+    if (window.lucide) lucide.createIcons();
+};
+
+// 5. Corregir "Completar Ahora" para detectar la Queue exacta (ej. Chat TL -> canal 'Chat', subtipo 'Crear nueva TL')
+iniciarCalibracionDesdeConvocatoria = async function (convId) {
+    const conv = convocatoriasCalibracionCache.find(c => c.id === convId);
+    if (!conv) return;
+
+    let evalRef = evaluacionesCache.find(e => Number(e.numero_evaluacion) === Number(conv.numero_evaluacion));
+    if (!evalRef) {
+        const { data } = await sb.from('evaluaciones')
+            .select('*')
+            .eq('numero_evaluacion', Number(conv.numero_evaluacion))
+            .maybeSingle();
+        evalRef = data;
+    }
+
+    const sesionEnlistada = sesionesCalibracionEnlistadas.find(
+        s => Number(s.numero_evaluacion) === Number(conv.numero_evaluacion)
+    );
+
+    const queueCompleta = sesionEnlistada?.queue_calibracion || conv.queue || evalRef?.canal || 'Voice';
+    const infoQueue = analizarQueueYVariante(queueCompleta, evalRef?.subtipo_evaluacion || '');
+    const subtipoDestino = infoQueue.esTL ? 'Crear nueva TL' : 'Crear nueva evaluación';
+
+    await iniciarCalibracionDesdeQueue(infoQueue.canalBase, subtipoDestino);
+};
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
