@@ -3075,10 +3075,26 @@ renderizarListaMisCalibraciones = function () {
             const ahoraIso = new Date().toISOString();
             const defaultFormId = (sesionObjetivo.formulario_id) || (rubricasCache.length > 0 ? rubricasCache[0].id : null);
 
+            const ahoraIso = new Date().toISOString();
+            const defaultFormId = (sesionObjetivo.formulario_id) || (rubricasCache.length > 0 ? rubricasCache[0].id : null);
+
+            // Traductor de canales para evitar el error evaluaciones_canal_check en Supabase
+            const mapaCanalesDB = {
+                'Voice': 'Voice',
+                'Chat': 'Chat',
+                'Email': 'Email',
+                'WhatsApp': 'WhatsApp',
+                'Back Office/Ticket': 'Back Office',
+                'Auditorias': 'Voice',
+                'CSAT': 'Voice',
+                'Project': 'Voice'
+            };
+            const canalValidadoDB = mapaCanalesDB[canal] || 'Voice';
+
             const datosIniciales = {
                 qa_id: user.id,
-                canal: canal,
-                subtipo_evaluacion: `Calibración · ${subtipo}`,
+                canal: canalValidadoDB,
+                subtipo_evaluacion: `Calibración (${canal}) · ${subtipo}`,
                 es_calibracion: true,
                 estado: 'iniciada',
                 formulario_id: defaultFormId,
