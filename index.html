@@ -650,13 +650,13 @@
                                         class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 text-sm font-bold cursor-not-allowed outline-none">
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración (Heredado)</label>
-<input type="datetime-local" id="inv-lider-fecha-calib" readonly
-    class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 text-sm font-bold cursor-not-allowed outline-none">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Fecha y Hora de la Calibración *</label>
+                                    <input type="datetime-local" id="inv-lider-fecha-calib" required oninput="calcularPlazoLider7DiasHabiles()" onchange="calcularPlazoLider7DiasHabiles()"
+                                        class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-900 text-sm font-bold focus:ring-2 focus:ring-purple-600 outline-none">
                                 </div>
                                 <div>
                                     <label class="block text-xs font-bold text-purple-900 mb-1">Fecha y Hora Límite Envío # Eval (7 Días Hábiles Antes)</label>
-                                    <input type="text" id="inv-lider-fecha-limite-display" readonly placeholder="Selecciona fecha de calibración..."
+                                    <input type="text" id="inv-lider-fecha-limite-display" readonly required placeholder="Selecciona fecha de calibración..."
                                         class="w-full px-3 py-2.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-950 font-bold text-xs">
                                     <input type="hidden" id="inv-lider-fecha-limite-iso">
                                 </div>
@@ -6879,6 +6879,312 @@ document.getElementById('inv-lider-fecha-calib')?.addEventListener('change', fun
     }
     calcularPlazoLider7DiasHabiles();
 });
+
+// =========================================================================
+// INVITACIÓN LÍDER (FECHAS REQUERIDAS) VS. GENERAL (ESTÁTICA) + PERMISO LÍDER
+// =========================================================================
+
+function esLiderDeLaSesionCalibracion(ses) {
+    if (!perfilActual || !ses || !ses.lider) return false;
+    const nombreActual = (perfilActual.nombre_completo || '').trim().toLowerCase();
+    const nombreLiderSesion = String(ses.lider).split('(')[0].trim().toLowerCase();
+    return Boolean(nombreActual && nombreLiderSesion && (
+        nombreLiderSesion === nombreActual ||
+        nombreLiderSesion.includes(nombreActual) ||
+        nombreActual.includes(nombreLiderSesion)
+    ));
+}
+
+function esLiderAsignadoEnAlgunaSesionCalibracion() {
+    if (!perfilActual) return false;
+    const todasSesiones = [
+        ...(sesionCalibracionActiva ? [sesionCalibracionActiva] : []),
+        ...(Array.isArray(sesionesCalibracionEnlistadas) ? sesionesCalibracionEnlistadas : [])
+    ];
+    return todasSesiones.some(s => esLiderDeLaSesionCalibracion(s));
+}
+
+// 1. Permitir acceso a Queues de Calibración al líder asignado
+const _puedeAccederYUsarQueuesCalibracionPrev = puedeAccederYUsarQueuesCalibracion;
+puedeAccederYUsarQueuesCalibracion = function () {
+    if (_puedeAccederYUsarQueuesCalibracionPrev()) return true;
+    return esLiderAsignadoEnAlgunaSesionCalibracion();
+};
+
+// 2. Permitir que el líder de la calibración edite/guarde su propia evaluación de calibración
+const _puedeModificarEvaluacionSeleccionadaPrev = puedeModificarEvaluacionSeleccionada;
+puedeModificarEvaluacionSeleccionada = function (ev) {
+    if (_puedeModificarEvaluacionSeleccionadaPrev(ev)) return true;
+    if (!perfilActual || !ev || !Boolean(ev.es_calibracion)) return false;
+
+    const matchRef = (ev.hallazgo_causa_raiz || '').match(/Ref Eval #(\d+)/);
+    const numRef = matchRef ? Number(matchRef[1]) : Number(ev.numero_evaluacion);
+    const sesionRelacionada = [
+        ...(sesionCalibracionActiva ? [sesionCalibracionActiva] : []),
+        ...(Array.isArray(sesionesCalibracionEnlistadas) ? sesionesCalibracionEnlistadas : [])
+    ].find(s => Number(s.numero_evaluacion) === numRef);
+
+    return Boolean(
+        ev.qa_id === perfilActual.id &&
+        ev.estado !== 'finalizada' &&
+        (
+            (sesionRelacionada && esLiderDeLaSesionCalibracion(sesionRelacionada)) ||
+            (ev.hallazgo_causa_raiz || '').toLowerCase().includes((perfilActual.nombre_completo || '').trim().toLowerCase())
+        )
+    );
+};
+
+// 3. Habilitar creación de evaluación de calibración para el líder (incluso si la eval original es suya)
+const _iniciarCalibracionDesdeQueuePrev = iniciarCalibracionDesdeQueue;
+iniciarCalibracionDesdeQueue = async function (canal, subtipo) {
+    const sesionesPermitidas = obtenerSesionesCalibracionPermitidasParaUsuario();
+    const canalNorm = normalizarNombreQueueCalib(canal, subtipo);
+
+    let sesionObjetivo = null;
+    if (
+        sesionCalibracionActiva &&
+        normalizarNombreQueueCalib(sesionCalibracionActiva.queue_calibracion || sesionCalibracionActiva.queue_original) === canalNorm
+    ) {
+        sesionObjetivo = sesionCalibracionActiva;
+    } else {
+        sesionObjetivo = sesionesPermitidas.find(
+            s => normalizarNombreQueueCalib(s.queue_calibracion) === canalNorm
+        ) || sesionesCalibracionEnlistadas.find(
+            s => normalizarNombreQueueCalib(s.queue_calibracion) === canalNorm && esLiderDeLaSesionCalibracion(s)
+        ) || null;
+    }
+
+    // Si el usuario actual es el líder de la calibración, crear directamente su evaluación sin bloquearlo por ser dueño de la original
+    if (sesionObjetivo && esLiderDeLaSesionCalibracion(sesionObjetivo)) {
+        sesionCalibracionActiva = sesionObjetivo;
+        await cargarEvaluaciones();
+
+        const refTag = `Ref Eval #${sesionObjetivo.numero_evaluacion}`;
+        const calibracionYaCreada = evaluacionesCache.find(ev =>
+            Boolean(ev.es_calibracion) &&
+            ev.qa_id === perfilActual.id &&
+            (
+                (ev.hallazgo_causa_raiz && ev.hallazgo_causa_raiz.includes(refTag)) ||
+                (
+                    sesionObjetivo.id_interaccion_audio &&
+                    ev.id_interaccion_audio === sesionObjetivo.id_interaccion_audio &&
+                    normalizarNombreQueueCalib(ev.canal, ev.subtipo_evaluacion) === canalNorm
+                )
+            )
+        );
+
+        if (calibracionYaCreada) {
+            mostrarPopUpAvisoCalibracion(
+                'Evaluación de Calibración Ya Generada',
+                `Ya creaste tu evaluación de calibración para esta sesión (Ref Eval <strong>#${sesionObjetivo.numero_evaluacion}</strong>).<br><br>Evaluación generada: <strong class="font-mono text-purple-800 text-base">#${calibracionYaCreada.numero_evaluacion}</strong>.`,
+                'info'
+            );
+            return;
+        }
+
+        const { data: { user }, error: authErr } = await sb.auth.getUser();
+        if (authErr || !user) {
+            alert('Tu sesión ha expirado. Por favor vuelve a iniciar sesión.');
+            return;
+        }
+
+        const ahoraIso = new Date().toISOString();
+        const defaultFormId = sesionObjetivo.formulario_id || (rubricasCache.length > 0 ? rubricasCache[0].id : null);
+        const infoQueue = analizarQueueYVariante(canal, subtipo);
+        const mapaCanalesDB = {
+            'Voice': 'Voice',
+            'Chat': 'Chat',
+            'Email': 'Email',
+            'WhatsApp': 'WhatsApp',
+            'Back Office/Ticket': 'Back Office',
+            'Auditorias': 'Voice',
+            'CSAT': 'Voice',
+            'Project': 'Voice'
+        };
+        const canalValidadoDB = mapaCanalesDB[infoQueue.canalBase] || 'Voice';
+
+        const datosIniciales = {
+            qa_id: user.id,
+            canal: canalValidadoDB,
+            subtipo_evaluacion: `Calibración (${infoQueue.etiquetaCompleta}) · ${subtipo}`,
+            es_calibracion: true,
+            estado: 'iniciada',
+            formulario_id: defaultFormId,
+            fecha_creacion_inicio: ahoraIso,
+            selecciones_criterios: [],
+            puntaje_ponderado: 100,
+            falla_critica: false,
+            calificacion_final: 100,
+            skill_id: sesionObjetivo.skill_id || null,
+            id_interaccion_audio: sesionObjetivo.id_interaccion_audio || null,
+            fecha_interaccion: sesionObjetivo.fecha_interaccion || null,
+            hallazgo_causa_raiz: `Sesión de Calibración (Ref Eval #${sesionObjetivo.numero_evaluacion}) · Líder: ${sesionObjetivo.lider}`
+        };
+
+        if (sesionObjetivo.rosterCod) {
+            datosIniciales.evidencia_url_o_texto = `ROSTER:${sesionObjetivo.rosterCod} | ${sesionObjetivo.agenteNombre} | ${sesionObjetivo.lideresText} | ${sesionObjetivo.codigoSiteText}`;
+        }
+
+        const { data: nuevaEval, error } = await sb.from('evaluaciones')
+            .insert([datosIniciales])
+            .select()
+            .single();
+
+        if (error || !nuevaEval) {
+            alert('Error al crear evaluación de calibración: ' + (error?.message || 'Sin permisos en Supabase'));
+            return;
+        }
+
+        await cargarEvaluaciones();
+        mostrarTab('tab-nueva-eval', false);
+        abrirEvaluacionExistente(nuevaEval);
+        return;
+    }
+
+    return _iniciarCalibracionDesdeQueuePrev(canal, subtipo);
+};
+
+// 4. Fechas requeridas al enviar invitación al líder; fecha estática únicamente en invitación general
+abrirModalInvitacionDesdeFila = function (idx, tipoInvitacion) {
+    const ses = sesionesCalibracionEnlistadas[idx];
+    if (!ses) return;
+
+    if (tipoInvitacion === 'equipo' && (!ses.numero_evaluacion || Number(ses.numero_evaluacion) <= 0)) {
+        mostrarPopUpAvisoCalibracion(
+            '# de Evaluación Requerido',
+            'Aún no se ha asignado un <strong># de Evaluación</strong> a esta sesión. Por favor haz clic primero en <strong>"Agregar # de Evaluación"</strong> antes de enviar la invitación general.',
+            'warning'
+        );
+        return;
+    }
+
+    poblarSelectoresInvitacionCalibracion();
+    document.getElementById('modal-inv-sesion-idx').value = idx;
+
+    const formLider = document.getElementById('form-invitacion-lider');
+    const formEquipo = document.getElementById('form-invitacion-equipo');
+    const tituloEl = document.getElementById('modal-inv-calib-titulo');
+    const subtituloEl = document.getElementById('modal-inv-calib-subtitulo');
+
+    const etiquetaNum = ses.numero_evaluacion ? `Eval #${ses.numero_evaluacion} · ` : '';
+    subtituloEl.textContent = `Sesión: ${etiquetaNum}Queue: ${ses.queue_calibracion} · Líder: ${ses.lider}`;
+
+    if (tipoInvitacion === 'lider') {
+        tituloEl.textContent = '1. Invitación Líder de Calibración';
+        formLider.reset();
+        formLider.classList.remove('hidden');
+        formEquipo.classList.add('hidden');
+
+        const selLider = document.getElementById('inv-lider-usuario');
+        const nombreLiderLimpio = ses.lider.split('(')[0].trim().toLowerCase();
+        const optLider = Array.from(selLider.options).find(o =>
+            (o.dataset.nombre || o.text).toLowerCase().includes(nombreLiderLimpio)
+        );
+        if (optLider) {
+            selLider.value = optLider.value;
+            actualizarCorreoLiderSeleccionado();
+        }
+
+        document.getElementById('inv-lider-tipo').value = ses.queue_calibracion || '';
+
+        const inputFechaLider = document.getElementById('inv-lider-fecha-calib');
+        inputFechaLider.readOnly = false;
+        inputFechaLider.required = true;
+        if (ses.fecha_calibracion_local) {
+            inputFechaLider.value = ses.fecha_calibracion_local;
+            calcularPlazoLider7DiasHabiles();
+        } else {
+            inputFechaLider.value = '';
+            document.getElementById('inv-lider-fecha-limite-display').value = '';
+            document.getElementById('inv-lider-fecha-limite-iso').value = '';
+        }
+    } else {
+        tituloEl.textContent = '2. Invitación General al Equipo';
+        formEquipo.reset();
+        toggleSeleccionarTodosEquipo(false);
+
+        document.getElementById('inv-equipo-num-eval').value = ses.numero_evaluacion;
+        document.getElementById('inv-equipo-num-eval-display').value = `#${ses.numero_evaluacion} (${ses.queue_calibracion})`;
+
+        // Fecha estática heredada de la sesión (solo lectura en invitación general)
+        const inputFechaEquipo = document.getElementById('inv-equipo-fecha-calib');
+        inputFechaEquipo.readOnly = true;
+        inputFechaEquipo.required = true;
+
+        if (ses.fecha_calibracion_local) {
+            inputFechaEquipo.value = ses.fecha_calibracion_local;
+            calcularPlazoEquipo3HorasAntes();
+        } else {
+            inputFechaEquipo.value = '';
+            document.getElementById('inv-equipo-limite-display').value = '';
+            document.getElementById('inv-equipo-limite-iso').value = '';
+            mostrarPopUpAvisoCalibracion(
+                'Fecha de Calibración Pendiente',
+                'Primero debes definir y enviar la fecha de calibración desde <strong>"Enviar Invitación a Líderes"</strong> para que quede fijada en la invitación general.',
+                'warning'
+            );
+            return;
+        }
+
+        formEquipo.classList.remove('hidden');
+        formLider.classList.add('hidden');
+    }
+
+    document.getElementById('modal-invitacion-sesion-calib').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+};
+
+// 5. Guardar la fecha de calibración en la sesión al enviar la invitación al líder
+(function enlazarGuardadoFechaEnInvitacionLider() {
+    const formLider = document.getElementById('form-invitacion-lider');
+    if (!formLider) return;
+
+    formLider.addEventListener('submit', (e) => {
+        const fechaCalibVal = document.getElementById('inv-lider-fecha-calib')?.value;
+        const fechaLimiteVal = document.getElementById('inv-lider-fecha-limite-display')?.value;
+        if (!fechaCalibVal || !fechaLimiteVal) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            alert('La fecha y hora de la calibración y la fecha límite son obligatorias.');
+            return;
+        }
+
+        const idx = parseInt(document.getElementById('modal-inv-sesion-idx')?.value, 10);
+        if (!Number.isNaN(idx) && sesionesCalibracionEnlistadas[idx]) {
+            sesionesCalibracionEnlistadas[idx].fecha_calibracion_local = fechaCalibVal;
+            sesionesCalibracionEnlistadas[idx].fecha_limite_lider_texto = fechaLimiteVal;
+            guardarSesionesEnlistadasLocal();
+        }
+    }, true);
+})();
+
+// 6. Permitir guardar al líder de calibración en procesarGuardadoEvaluacion
+const _procesarGuardadoEvaluacionPrev = procesarGuardadoEvaluacion;
+procesarGuardadoEvaluacion = async function (estadoDestino) {
+    const causaRaizVal = document.getElementById('eval-causa-raiz')?.value || '';
+    const matchRef = causaRaizVal.match(/Ref Eval #(\d+)/);
+    const numRef = matchRef ? Number(matchRef[1]) : Number(document.getElementById('eval-numero-registro')?.value);
+    const sesionRel = [
+        ...(sesionCalibracionActiva ? [sesionCalibracionActiva] : []),
+        ...(Array.isArray(sesionesCalibracionEnlistadas) ? sesionesCalibracionEnlistadas : [])
+    ].find(s => Number(s.numero_evaluacion) === numRef);
+
+    if (sesionRel && esLiderDeLaSesionCalibracion(sesionRel)) {
+        const yaEnConv = convocatoriasCalibracionCache.some(c => Number(c.numero_evaluacion) === numRef);
+        if (!yaEnConv && perfilActual) {
+            convocatoriasCalibracionCache.push({
+                id: `conv_lider_${numRef}`,
+                numero_evaluacion: numRef,
+                queue: sesionRel.queue_calibracion,
+                destinatarios: [{ correo: perfilActual.correo, nombre: perfilActual.nombre_completo }],
+                estado: 'pendiente'
+            });
+        }
+    }
+
+    return _procesarGuardadoEvaluacionPrev(estadoDestino);
+};
+
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
