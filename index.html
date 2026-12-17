@@ -1998,6 +1998,7 @@ renderizarListaMisCalibraciones = function () {
     if (!contenedorPendientes || !perfilActual) return;
 
     const veTodoGlobal = tieneVisionGlobalCalibracion();
+    const puedeVerEstadoCompletacion = veTodoGlobal;
     const esGestorCalib = puedeGestionarYModificarCalibracion();
     const invitacionesUsuario = obtenerInvitacionesCalibracionParaUsuarioActual();
 
@@ -2012,12 +2013,15 @@ renderizarListaMisCalibraciones = function () {
         .filter(c => c.estado !== 'completada');
 
     const totalPendientes = pendientesConv.length + pendientesEval.length;
-    if (badgePendientes) badgePendientes.textContent = totalPendientes;
+    if (badgePendientes) {
+        badgePendientes.textContent = totalPendientes;
+        badgePendientes.classList.toggle('hidden', !puedeVerEstadoCompletacion);
+    }
 
     if (totalPendientes === 0) {
         contenedorPendientes.innerHTML = `
             <div class="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-4 text-center text-xs text-slate-500">
-                No tienes sesiones de calibración pendientes por completar.
+                ${puedeVerEstadoCompletacion ? 'No tienes sesiones de calibración pendientes por completar.' : 'No tienes sesiones de calibración asignadas.'}
             </div>`;
         if (window.lucide) lucide.createIcons();
         return;
@@ -2034,9 +2038,11 @@ renderizarListaMisCalibraciones = function () {
                             <span class="font-bold text-slate-800 block truncate">${inv.nombre || inv.correo}</span>
                             <span class="text-slate-400 truncate block">${inv.correo || ''}</span>
                         </div>
-                        <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold border ${estadoInfo.clase}">
-                            <i data-lucide="${estadoInfo.icono}" class="w-3 h-3"></i> ${estadoInfo.etiqueta}
-                        </span>
+                        ${puedeVerEstadoCompletacion ? `
+                            <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold border ${estadoInfo.clase}">
+                                <i data-lucide="${estadoInfo.icono}" class="w-3 h-3"></i> ${estadoInfo.etiqueta}
+                            </span>
+                        ` : ''}
                     </div>`;
             }).join('')
             : `<p class="text-[11px] text-slate-400 italic col-span-full">No hay invitados registrados en esta convocatoria.</p>`;
@@ -2048,7 +2054,9 @@ renderizarListaMisCalibraciones = function () {
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="font-mono font-extrabold text-sm text-purple-900">Eval #${conv.numero_evaluacion}</span>
                             <span class="bg-purple-100 text-purple-800 font-bold px-2.5 py-0.5 rounded-full">Queue: ${conv.queue || 'General'}</span>
-                            <span class="bg-amber-200/80 text-amber-950 font-bold px-2 py-0.5 rounded">Invitación Pendiente</span>
+                            ${puedeVerEstadoCompletacion ? `
+                                <span class="bg-amber-200/80 text-amber-950 font-bold px-2 py-0.5 rounded">Invitación Pendiente</span>
+                            ` : ''}
                         </div>
                         <div class="flex flex-wrap items-center gap-4 text-slate-700 pt-0.5">
                             <span><strong class="text-slate-900">Fecha de Calibración:</strong> ${conv.fecha_calibracion_texto}</span>
@@ -2103,7 +2111,9 @@ renderizarListaMisCalibraciones = function () {
                             #${ev.numero_evaluacion}
                         </button>
                         <span class="bg-indigo-100 text-indigo-800 font-bold px-2.5 py-0.5 rounded-full">${tipoEtiqueta}</span>
-                        <span class="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded">${ev.estado === 'borrador' ? 'Creada pero incompleta (Borrador)' : 'Creada pero incompleta (Iniciada)'}</span>
+                        ${puedeVerEstadoCompletacion ? `
+                            <span class="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded">${ev.estado === 'borrador' ? 'Creada pero incompleta (Borrador)' : 'Creada pero incompleta (Iniciada)'}</span>
+                        ` : ''}
                         <span class="text-slate-500">Participante: <strong>${ev.qa?.nombre_completo || 'Sin asignar'}</strong></span>
                     </div>
                     <div class="flex flex-wrap items-center gap-4 text-slate-600 pt-0.5">
