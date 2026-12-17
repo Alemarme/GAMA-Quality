@@ -3305,15 +3305,28 @@ renderizarListaMisCalibraciones = function () {
             document.getElementById('timer-reloj-display').textContent = formatearSegundos(segTranscurridos);
         }
 
-        function esTramoDeTiempoMuerto(nombrePantalla, metaEstado = null) {
+                        function esTramoDeTiempoMuerto(nombrePantalla, metaEstado = null) {
             if (!nombrePantalla) return true;
-            if (metaEstado?.esCalibracion || nombrePantalla.includes('Tiempo de calibración') || nombrePantalla.includes('Calibración')) {
+            const nombreLower = String(nombrePantalla).toLowerCase();
+
+            // 1. Calibración siempre es tiempo muerto
+            if (metaEstado?.esCalibracion || nombreLower.includes('tiempo de calibración') || nombreLower.includes('calibración') || nombreLower.includes('calibracion')) {
                 return true;
             }
-            if (nombrePantalla.includes('Trabajar en llamadas borradas') || nombrePantalla.startsWith('Eliminando Eval #')) {
+            // 2. Trabajar en llamadas borradas siempre es tiempo muerto
+            if (nombreLower.includes('trabajar en llamadas borradas') || nombreLower.startsWith('eliminando eval #')) {
                 return true;
             }
-            if (nombrePantalla.startsWith('Editando Eval #') || nombrePantalla.startsWith('Creando Eval #')) {
+            // 3. Actividades o gestión de CSAT siempre se registran como tiempo muerto
+            if (metaEstado?.esCSAT || nombreLower.includes('csat')) {
+                return true;
+            }
+            // 4. Actividades o gestión de Auditoría siempre se registran como tiempo muerto
+            if (metaEstado?.esAuditoria || nombreLower.includes('auditoría') || nombreLower.includes('auditoria')) {
+                return true;
+            }
+            // 5. Si está editando o creando una evaluación normal (no calibración, no CSAT, no auditoría), es tiempo productivo
+            if (nombreLower.startsWith('editando eval #') || nombreLower.startsWith('creando eval #')) {
                 return false;
             }
             return true;
@@ -3354,17 +3367,35 @@ renderizarListaMisCalibraciones = function () {
                 }
             });
 
-            if (esTramoDeTiempoMuerto(pantallaFinal, metaEstado)) {
+                                    if (esTramoDeTiempoMuerto(pantallaFinal, metaEstado)) {
                 let razonTM = `Navegación / ${pantallaFinal}`;
                 let comentarioTM = dupInfo.esDuplicado
                     ? `Pestaña duplicada (${dupInfo.paginasAbiertas})`
                     : 'Registro automático fuera de edición';
+
+                const pantallaLower = (pantallaFinal || '').toLowerCase();
+                const esCSAT = Boolean(metaEstado?.esCSAT || pantallaLower.includes('csat'));
+                const esAuditoria = Boolean(
+                    metaEstado?.esAuditoria ||
+                    pantallaLower.includes('auditoría') ||
+                    pantallaLower.includes('auditoria')
+                );
 
                 if (esCalib) {
                     razonTM = 'Tiempo de calibración';
                     comentarioTM = numEval
                         ? `Edición/creación de calibración en Evaluación #${numEval}`
                         : 'Actividad en sesión de calibración';
+                } else if (esAuditoria) {
+                    razonTM = 'Gestión / Actividad Auditoría';
+                    comentarioTM = numEval
+                        ? `Tiempo invertido en evaluación de Auditoría #${numEval}`
+                        : 'Actividad o gestión en módulo de Auditoría';
+                } else if (esCSAT) {
+                    razonTM = 'Gestión / Actividad CSAT';
+                    comentarioTM = numEval
+                        ? `Tiempo invertido en evaluación CSAT #${numEval}`
+                        : 'Actividad o gestión en módulo CSAT';
                 } else if (pantallaFinal.includes('Trabajar en llamadas borradas') || pantallaFinal.startsWith('Eliminando Eval #')) {
                     razonTM = 'Trabajar en llamadas borradas';
                     comentarioTM = numEval
@@ -3607,130 +3638,222 @@ renderizarListaMisCalibraciones = function () {
             }
         }
 
+                function poblarSelectorIndividuosDashboard() {
+            const modo = document.getElementById('select-tipo-dashboard').value;
+            const selIndiv = document.getElementById('select-individuo-dashboard');
+            if (!selIndiv) return;
+            selIndiv.innerHTML = `<option value="ALL">Vista Global / Consolidado Equipo</option>`;
+
+            if (modo === 'agentes') {
+                // Extraer agentes únicos desde las evaluaciones reales + roster
+                const agentesMap = new Map();
+                evaluacionesCache.forEach(ev => {
+                    const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
+                    const codMatch = (ev.evidencia_url_o_texto || '').match(/^ROSTER:([^|]+)/);
+                    const codigo = codMatch ? codMatch[1].trim() : (ev.agente?.codigo_empleado || ev.agente_id || '');
+                    if (codigo && !agentesMap.has(codigo)) {
+                        agentesMap.set(codigo, { codigo, nombre: agInfo.nombre, supervisor: agInfo.supervisor });
+                    }
+                });
+
+                let lista = Array.from(agentesMap.values());
+                if (['Team Lead', 'Team_Lead', 'Supervisor'].includes(perfilActual.rol)) {
+                    const propios = lista.filter(a => (a.supervisor || '').toLowerCase().includes(perfilActual.nombre_completo.toLowerCase()));
+                    if (propios.length > 0) lista = propios;
+                }
+
+                lista.sort((a, b) => a.nombre.localeCompare(b.nombre)).forEach(ag => {
+                    selIndiv.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo})</option>`;
+                });
+            } else {
+                // Listar analistas QA reales desde usuariosCache
+                const qas = usuariosCache.filter(u => u.activo && (u.rol?.startsWith('QA') || u.rol === 'Supervisor QA'));
+                qas.forEach(q => {
+                    selIndiv.innerHTML += `<option value="${q.id}">${q.nombre_completo} (${q.codigo_empleado || q.rol})</option>`;
+                });
+            }
+        }
+
         function renderizarDashboardDinamico() {
+            if (!perfilActual) return;
             const modo = document.getElementById('select-tipo-dashboard').value;
             const filtroIndiv = document.getElementById('select-individuo-dashboard').value;
             const r = perfilActual.rol;
 
-            if (modo === 'agentes') {
-                document.getElementById('titulo-dashboard-dinamico').textContent = 'Panel de Rendimiento Operativo · Agentes';
-                let registros = DATA_OPERACIONES_DASHBOARD;
+            // Solo evaluaciones guardadas (no calibraciones) para las métricas operativas
+            const evalsReales = evaluacionesCache.filter(ev => !Boolean(ev.es_calibracion) && ev.estado === 'finalizada');
 
+            if (modo === 'agentes') {
+                document.getElementById('titulo-dashboard-dinamico').textContent = 'Panel de Rendimiento Operativo · Agentes (Datos Reales)';
+
+                let registros = evalsReales.map(ev => {
+                    const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
+                    const codMatch = (ev.evidencia_url_o_texto || '').match(/^ROSTER:([^|]+)/);
+                    const codigoAgente = codMatch ? codMatch[1].trim() : (ev.agente?.codigo_empleado || ev.agente_id || 'N/A');
+                    return {
+                        id: `#${ev.numero_evaluacion}`,
+                        rawEval: ev,
+                        codigo: codigoAgente,
+                        agente: agInfo.nombre,
+                        supervisor: agInfo.supervisor || 'No asignado',
+                        campana: ev.canal || 'General',
+                        fecha: new Date(ev.fecha_guardado_final || ev.fecha_creacion_inicio || ev.fecha_evaluacion).toLocaleDateString('es-HN'),
+                        puntaje: Number(ev.calificacion_final || 0),
+                        fallaCritica: Boolean(ev.falla_critica),
+                        confirmacion: ev.revisado_por_agente ? 'Confirmada' : 'Pendiente',
+                        qa: ev.qa?.nombre_completo || 'N/A'
+                    };
+                });
+
+                // Filtrado estricto por perfil
                 if (r === 'Agente') {
-                    const propios = registros.filter(x => x.codigo === perfilActual.codigo_empleado || x.agente.toLowerCase() === perfilActual.nombre_completo.toLowerCase());
-                    registros = propios.length > 0 ? propios : registros.filter(x => x.codigo === 'EMP-1001');
-                } else if (['Team Lead', 'Team_Lead'].includes(r)) {
-                    const eq = registros.filter(x => x.supervisor.toLowerCase() === perfilActual.nombre_completo.toLowerCase());
-                    if (eq.length > 0) registros = eq;
+                    registros = registros.filter(x =>
+                        x.rawEval.agente_id === perfilActual.id ||
+                        x.codigo === perfilActual.codigo_empleado ||
+                        x.agente.toLowerCase().includes(perfilActual.nombre_completo.toLowerCase())
+                    );
+                } else if (['Team Lead', 'Team_Lead', 'Supervisor'].includes(r)) {
+                    const nombreLider = perfilActual.nombre_completo.toLowerCase();
+                    const idsEquipo = new Set(usuariosCache.filter(u => u.supervisor_id === perfilActual.id).map(u => u.id));
+                    registros = registros.filter(x =>
+                        idsEquipo.has(x.rawEval.agente_id) ||
+                        x.supervisor.toLowerCase().includes(nombreLider)
+                    );
                     if (filtroIndiv !== 'ALL') registros = registros.filter(x => x.codigo === filtroIndiv);
                 } else {
                     if (filtroIndiv !== 'ALL') registros = registros.filter(x => x.codigo === filtroIndiv);
                 }
 
-                const ref = registros[0] || ROSTER_DATA_PRUEBA[0];
+                const ref = registros[0];
                 const esIndividual = (r === 'Agente' || filtroIndiv !== 'ALL');
-                document.getElementById('meta-dash-nombre').textContent = esIndividual ? ref.agente : 'Consolidado Global / Equipo';
-                document.getElementById('meta-dash-codigo').textContent = esIndividual ? ref.codigo : `${registros.length} Evaluaciones`;
-                document.getElementById('meta-dash-supervisor').textContent = esIndividual ? ref.supervisor : 'Todos los Equipos';
-                document.getElementById('meta-dash-campana').textContent = esIndividual ? ref.campana : 'Multicampaña';
+                document.getElementById('meta-dash-nombre').textContent = esIndividual ? (ref?.agente || perfilActual.nombre_completo) : 'Consolidado Global / Equipo';
+                document.getElementById('meta-dash-codigo').textContent = esIndividual ? (ref?.codigo || perfilActual.codigo_empleado || '-') : `${registros.length} Evaluaciones`;
+                document.getElementById('meta-dash-supervisor').textContent = esIndividual ? (ref?.supervisor || '-') : 'Todos los Equipos';
+                document.getElementById('meta-dash-campana').textContent = esIndividual ? (ref?.campana || '-') : 'Multicampaña';
 
-                const ahtProm = registros.length ? Math.round(registros.reduce((s, x) => s + x.aht, 0) / registros.length) : 0;
                 const calProm = registros.length ? (registros.reduce((s, x) => s + x.puntaje, 0) / registros.length) : 0;
                 const fallas = registros.filter(x => x.fallaCritica).length;
                 const tasaConf = registros.length ? (registros.filter(x => x.confirmacion === 'Confirmada').length / registros.length) * 100 : 0;
 
-                document.getElementById('kpi-label-1').textContent = 'AHT Promedio (Seg)';
-                document.getElementById('kpi-val-1').textContent = `${ahtProm}s`;
+                document.getElementById('kpi-label-1').textContent = 'Evaluaciones Finalizadas';
+                document.getElementById('kpi-val-1').textContent = registros.length;
                 document.getElementById('kpi-label-2').textContent = 'Calidad QA Promedio';
                 document.getElementById('kpi-val-2').textContent = `${calProm.toFixed(1)}%`;
-                document.getElementById('kpi-label-3').textContent = 'Fallas Críticas Totales';
+                document.getElementById('kpi-label-3').textContent = 'Fallas Críticas (Auto-Fail)';
                 document.getElementById('kpi-val-3').textContent = fallas;
-                document.getElementById('kpi-label-4').textContent = 'Tasa de Confirmación QA';
+                document.getElementById('kpi-label-4').textContent = 'Tasa de Confirmación';
                 document.getElementById('kpi-val-4').textContent = `${tasaConf.toFixed(0)}%`;
 
-                document.getElementById('titulo-tabla-dashboard').textContent = 'Evaluaciones Operativas (Dashboard Agentes)';
+                document.getElementById('titulo-tabla-dashboard').textContent = 'Evaluaciones Operativas (Datos Reales)';
                 document.getElementById('thead-dashboard-dinamico').innerHTML = `
                     <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
                         <th class="py-3 px-4">ID Eval</th>
                         <th class="py-3 px-4">Agente</th>
-                        <th class="py-3 px-4">Campaña</th>
+                        <th class="py-3 px-4">Queue</th>
                         <th class="py-3 px-4">Fecha</th>
-                        <th class="py-3 px-4">AHT</th>
                         <th class="py-3 px-4">Puntaje QA</th>
                         <th class="py-3 px-4">Falla Crítica</th>
                         <th class="py-3 px-4">Confirmación</th>
                         <th class="py-3 px-4">Analista QA</th>
                     </tr>`;
 
-                document.getElementById('tbody-dashboard-dinamico').innerHTML = registros.map(row => `
-                    <tr class="hover:bg-slate-50">
-                        <td class="py-2.5 px-4 font-mono font-bold text-blue-700">${row.id}</td>
-                        <td class="py-2.5 px-4 font-medium">${row.agente} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
-                        <td class="py-2.5 px-4 text-xs">${row.campana}</td>
-                        <td class="py-2.5 px-4 text-xs text-slate-500">${row.fecha}</td>
-                        <td class="py-2.5 px-4 font-mono text-xs">${row.aht}s</td>
-                        <td class="py-2.5 px-4 font-bold ${row.puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${row.puntaje.toFixed(1)}%</td>
-                        <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${row.fallaCritica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${row.fallaCritica ? 'Sí' : 'No'}</span></td>
-                        <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${row.confirmacion === 'Confirmada' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${row.confirmacion}</span></td>
-                        <td class="py-2.5 px-4 text-xs text-slate-600">${row.qa}</td>
-                    </tr>`).join('');
+                document.getElementById('tbody-dashboard-dinamico').innerHTML = registros.length
+                    ? registros.map(row => `
+                        <tr class="hover:bg-slate-50">
+                            <td class="py-2.5 px-4 font-mono font-bold text-blue-700">${row.id}</td>
+                            <td class="py-2.5 px-4 font-medium">${row.agente} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
+                            <td class="py-2.5 px-4 text-xs">${row.campana}</td>
+                            <td class="py-2.5 px-4 text-xs text-slate-500">${row.fecha}</td>
+                            <td class="py-2.5 px-4 font-bold ${row.puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${row.puntaje.toFixed(1)}%</td>
+                            <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${row.fallaCritica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${row.fallaCritica ? 'Sí' : 'No'}</span></td>
+                            <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${row.confirmacion === 'Confirmada' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${row.confirmacion}</span></td>
+                            <td class="py-2.5 px-4 text-xs text-slate-600">${row.qa}</td>
+                        </tr>`).join('')
+                    : `<tr><td colspan="8" class="py-6 text-center text-slate-400 text-xs">No hay evaluaciones finalizadas registradas para este perfil.</td></tr>`;
 
             } else {
-                document.getElementById('titulo-dashboard-dinamico').textContent = 'Panel de Gestión de Calidad · Analistas QA';
-                let registrosQA = DATA_QA_DASHBOARD;
+                document.getElementById('titulo-dashboard-dinamico').textContent = 'Panel de Gestión de Calidad · Analistas QA (Datos Reales)';
 
+                // Determinar qué analistas QA mostrar según el rol
+                let qasObjetivo = usuariosCache.filter(u => u.activo && (u.rol?.startsWith('QA') || u.rol === 'Supervisor QA'));
                 if (esRolQA()) {
-                    const propios = registrosQA.filter(x => x.codigo === perfilActual.codigo_empleado || x.qa.toLowerCase() === perfilActual.nombre_completo.toLowerCase());
-                    registrosQA = propios.length > 0 ? propios : registrosQA.filter(x => x.codigo === 'QA-101');
+                    qasObjetivo = qasObjetivo.filter(q => q.id === perfilActual.id);
+                    if (qasObjetivo.length === 0) qasObjetivo = [perfilActual];
                 } else if (filtroIndiv !== 'ALL') {
-                    registrosQA = registrosQA.filter(x => x.codigo === filtroIndiv);
+                    qasObjetivo = qasObjetivo.filter(q => q.id === filtroIndiv);
                 }
 
-                const refQA = registrosQA[0] || DATA_QA_DASHBOARD[0];
+                const resumenPorQA = qasObjetivo.map(qaUser => {
+                    const evalsHechas = evaluacionesCache.filter(ev => ev.qa_id === qaUser.id && !Boolean(ev.es_calibracion));
+                    const finalizadas = evalsHechas.filter(ev => ev.estado === 'finalizada');
+                    const borradores = evalsHechas.filter(ev => ev.estado === 'borrador');
+                    const iniciadas = evalsHechas.filter(ev => ev.estado === 'iniciada');
+                    const autoFails = finalizadas.filter(ev => Boolean(ev.falla_critica)).length;
+                    const promedioCalidad = finalizadas.length
+                        ? (finalizadas.reduce((s, x) => s + Number(x.calificacion_final || 0), 0) / finalizadas.length)
+                        : 0;
+
+                    return {
+                        id: qaUser.id,
+                        codigo: qaUser.codigo_empleado || 'QA',
+                        nombre: qaUser.nombre_completo,
+                        rol: qaUser.rol,
+                        totalRealizadas: evalsHechas.length,
+                        finalizadas: finalizadas.length,
+                        borradores: borradores.length,
+                        iniciadas: iniciadas.length,
+                        autoFails,
+                        promedioCalidad
+                    };
+                });
+
+                const totalFinalizadas = resumenPorQA.reduce((s, x) => s + x.finalizadas, 0);
+                const totalBorradores = resumenPorQA.reduce((s, x) => s + x.borradores, 0);
+                const totalAutoFails = resumenPorQA.reduce((s, x) => s + x.autoFails, 0);
+                const promGlobalQA = resumenPorQA.length
+                    ? (resumenPorQA.reduce((s, x) => s + x.promedioCalidad, 0) / resumenPorQA.length)
+                    : 0;
+
                 const esIndividualQA = (esRolQA() || filtroIndiv !== 'ALL');
-                document.getElementById('meta-dash-nombre').textContent = esIndividualQA ? refQA.qa : 'Consolidado Equipo QA';
-                document.getElementById('meta-dash-codigo').textContent = esIndividualQA ? refQA.codigo : `${registrosQA.length} Periodos`;
-                document.getElementById('meta-dash-supervisor').textContent = esIndividualQA ? refQA.supervisorQA : 'Supervisión QA Global';
-                document.getElementById('meta-dash-campana').textContent = 'Consolidado Mensual';
+                const refQA = resumenPorQA[0];
+                document.getElementById('meta-dash-nombre').textContent = esIndividualQA ? (refQA?.nombre || perfilActual.nombre_completo) : 'Consolidado Equipo QA';
+                document.getElementById('meta-dash-codigo').textContent = esIndividualQA ? (refQA?.codigo || perfilActual.codigo_empleado || '-') : `${resumenPorQA.length} Analistas`;
+                document.getElementById('meta-dash-supervisor').textContent = esIndividualQA ? (refQA?.rol || perfilActual.rol) : 'Supervisión QA Global';
+                document.getElementById('meta-dash-campana').textContent = 'Histórico en Vivo';
 
-                const calRecProm = registrosQA.length ? (registrosQA.reduce((s, x) => s + x.calidadRecibida, 0) / registrosQA.length) : 0;
-                const evalHoraProm = registrosQA.length ? (registrosQA.reduce((s, x) => s + x.evalHora, 0) / registrosQA.length) : 0;
-                const erroresTot = registrosQA.reduce((s, x) => s + x.errores, 0);
-                const tasaErrorProm = registrosQA.length ? (registrosQA.reduce((s, x) => s + x.tasaError, 0) / registrosQA.length) : 0;
+                document.getElementById('kpi-label-1').textContent = 'Evaluaciones Finalizadas';
+                document.getElementById('kpi-val-1').textContent = totalFinalizadas;
+                document.getElementById('kpi-label-2').textContent = 'Nota Promedio Otorgada';
+                document.getElementById('kpi-val-2').textContent = `${promGlobalQA.toFixed(1)}%`;
+                document.getElementById('kpi-label-3').textContent = 'Auto-Fails Detectados';
+                document.getElementById('kpi-val-3').textContent = totalAutoFails;
+                document.getElementById('kpi-label-4').textContent = 'En Borrador';
+                document.getElementById('kpi-val-4').textContent = totalBorradores;
 
-                document.getElementById('kpi-label-1').textContent = 'Auditorías Recibidas (Calidad)';
-                document.getElementById('kpi-val-1').textContent = `${calRecProm.toFixed(1)}%`;
-                document.getElementById('kpi-label-2').textContent = 'Evaluaciones por Hora';
-                document.getElementById('kpi-val-2').textContent = evalHoraProm.toFixed(2);
-                document.getElementById('kpi-label-3').textContent = 'Errores de Analista';
-                document.getElementById('kpi-val-3').textContent = erroresTot;
-                document.getElementById('kpi-label-4').textContent = 'Tasa de Error Analista';
-                document.getElementById('kpi-val-4').textContent = `${tasaErrorProm.toFixed(1)}%`;
-
-                document.getElementById('titulo-tabla-dashboard').textContent = 'Productividad y Calibración QA (Dashboard QA)';
+                document.getElementById('titulo-tabla-dashboard').textContent = 'Productividad por Analista QA (Datos Reales)';
                 document.getElementById('thead-dashboard-dinamico').innerHTML = `
                     <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
-                        <th class="py-3 px-4">Registro</th>
                         <th class="py-3 px-4">Analista QA</th>
-                        <th class="py-3 px-4">Periodo</th>
-                        <th class="py-3 px-4">Asignadas / Realizadas</th>
-                        <th class="py-3 px-4">Eval / Hora</th>
-                        <th class="py-3 px-4">Errores</th>
-                        <th class="py-3 px-4">Cumplimiento Meta</th>
-                        <th class="py-3 px-4">% Calidad Recibida</th>
+                        <th class="py-3 px-4">Rol</th>
+                        <th class="py-3 px-4">Finalizadas</th>
+                        <th class="py-3 px-4">Borradores</th>
+                        <th class="py-3 px-4">Iniciadas</th>
+                        <th class="py-3 px-4">Auto-Fails</th>
+                        <th class="py-3 px-4">Promedio Otorgado</th>
                     </tr>`;
 
-                document.getElementById('tbody-dashboard-dinamico').innerHTML = registrosQA.map(row => `
-                    <tr class="hover:bg-slate-50">
-                        <td class="py-2.5 px-4 font-mono font-bold text-blue-700">${row.id}</td>
-                        <td class="py-2.5 px-4 font-medium">${row.qa} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
-                        <td class="py-2.5 px-4 text-xs">${row.periodo}</td>
-                        <td class="py-2.5 px-4 text-xs font-semibold">${row.asignadas} / <span class="text-blue-700">${row.realizadas}</span></td>
-                        <td class="py-2.5 px-4 font-mono text-xs">${row.evalHora.toFixed(2)}</td>
-                        <td class="py-2.5 px-4 font-bold ${row.errores === 0 ? 'text-emerald-600' : 'text-amber-600'}">${row.errores}</td>
-                        <td class="py-2.5 px-4 font-bold ${row.cumplimiento >= 100 ? 'text-emerald-600' : 'text-amber-600'}">${row.cumplimiento.toFixed(1)}%</td>
-                        <td class="py-2.5 px-4 font-bold text-blue-700">${row.calidadRecibida.toFixed(1)}%</td>
-                    </tr>`).join('');
+                document.getElementById('tbody-dashboard-dinamico').innerHTML = resumenPorQA.length
+                    ? resumenPorQA.map(row => `
+                        <tr class="hover:bg-slate-50">
+                            <td class="py-2.5 px-4 font-medium">${row.nombre} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
+                            <td class="py-2.5 px-4 text-xs"><span class="bg-slate-100 px-2 py-0.5 rounded font-semibold">${row.rol}</span></td>
+                            <td class="py-2.5 px-4 font-bold text-emerald-700">${row.finalizadas}</td>
+                            <td class="py-2.5 px-4 font-bold text-amber-600">${row.borradores}</td>
+                            <td class="py-2.5 px-4 font-bold text-rose-600">${row.iniciadas}</td>
+                            <td class="py-2.5 px-4 font-bold ${row.autoFails === 0 ? 'text-slate-600' : 'text-red-600'}">${row.autoFails}</td>
+                            <td class="py-2.5 px-4 font-bold text-blue-700">${row.promedioCalidad.toFixed(1)}%</td>
+                        </tr>`).join('')
+                    : `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay analistas QA registrados.</td></tr>`;
             }
         }
 
@@ -4105,11 +4228,32 @@ renderizarListaMisCalibraciones = function () {
         </div>`;
 }
 
+                function obtenerFechaHondurasYYYYMMDD(fechaInput = new Date()) {
+            const fecha = (fechaInput instanceof Date) ? fechaInput : new Date(fechaInput);
+            if (isNaN(fecha.getTime())) return '';
+            // Formato YYYY-MM-DD en zona horaria de Honduras (America/Tegucigalpa)
+            return new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Tegucigalpa',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).format(fecha);
+        }
+
         function actualizarPanelConteoNuevaEvaluacion() {
-            const propias = evaluacionesCache.filter(ev => esRolAdminOManager() ? true : ev.qa_id === perfilActual.id);
-            const finalizadas = propias.filter(ev => ev.estado === 'finalizada');
-            const borradores = propias.filter(ev => ev.estado === 'borrador');
-            const iniciadas = propias.filter(ev => ev.estado === 'iniciada');
+            const hoyHonduras = obtenerFechaHondurasYYYYMMDD(new Date());
+
+            // Filtra únicamente las evaluaciones del usuario (o todas si es Admin/Manager) creadas HOY (hora Honduras)
+            const propiasHoy = evaluacionesCache.filter(ev => {
+                const pertenece = esRolAdminOManager() ? true : ev.qa_id === perfilActual.id;
+                if (!pertenece) return false;
+                const fechaEval = ev.fecha_creacion_inicio || ev.fecha_evaluacion;
+                return obtenerFechaHondurasYYYYMMDD(fechaEval) === hoyHonduras;
+            });
+
+            const finalizadas = propiasHoy.filter(ev => ev.estado === 'finalizada');
+            const borradores = propiasHoy.filter(ev => ev.estado === 'borrador');
+            const iniciadas = propiasHoy.filter(ev => ev.estado === 'iniciada');
 
             document.getElementById('hub-count-finalizadas').textContent = finalizadas.length;
             document.getElementById('hub-count-borradores').textContent = borradores.length;
@@ -4117,15 +4261,15 @@ renderizarListaMisCalibraciones = function () {
 
             document.getElementById('hub-lista-finalizadas').innerHTML = finalizadas.length
                 ? finalizadas.map(ev => crearFilaItemEvaluacionID(ev, 'text-emerald-700')).join('')
-                : `<p class="text-slate-400 italic py-2">Sin registros.</p>`;
+                : `<p class="text-slate-400 italic py-2">Sin registros hoy.</p>`;
 
             document.getElementById('hub-lista-borradores').innerHTML = borradores.length
                 ? borradores.map(ev => crearFilaItemEvaluacionID(ev, 'text-amber-700')).join('')
-                : `<p class="text-slate-400 italic py-2">Sin borradores.</p>`;
+                : `<p class="text-slate-400 italic py-2">Sin borradores hoy.</p>`;
 
             document.getElementById('hub-lista-iniciadas').innerHTML = iniciadas.length
                 ? iniciadas.map(ev => crearFilaItemEvaluacionID(ev, 'text-rose-700')).join('')
-                : `<p class="text-slate-400 italic py-2">Sin iniciadas.</p>`;
+                : `<p class="text-slate-400 italic py-2">Sin iniciadas hoy.</p>`;
 
             if (window.lucide) lucide.createIcons();
         }
@@ -4168,87 +4312,33 @@ renderizarListaMisCalibraciones = function () {
             abrirEvaluacionExistente(nuevaEval);
         }
 
-        async function abrirEvaluacionExistente(evalObj) {
-    if (Boolean(evalObj.es_calibracion) && !puedeModificarEvaluacionSeleccionada(evalObj)) {
-        alert('Acceso denegado: Únicamente los roles Manager, Administrador, Supervisor QA y Cliente tienen permitido modificar una evaluación guardada para calibración.');
-        return;
-    }
+            const esCalibActual = Boolean(evalObj.es_calibracion);
+    const canalLowerEval = String(evalObj.canal || '').toLowerCase();
+    const subtipoLowerEval = String(evalObj.subtipo_evaluacion || '').toLowerCase();
 
-    document.getElementById('hub-categorias-eval').classList.add('hidden');
-    document.getElementById('contenedor-form-eval').classList.remove('hidden');
+    const esCSATActual = Boolean(canalLowerEval.includes('csat') || subtipoLowerEval.includes('csat'));
+    const esAuditoriaActual = Boolean(
+        canalLowerEval.includes('auditoria') ||
+        canalLowerEval.includes('auditoría') ||
+        subtipoLowerEval.includes('auditoria') ||
+        subtipoLowerEval.includes('auditoría')
+    );
 
-    document.getElementById('eval-form').reset();
-    document.getElementById('eval-id-registro').value = evalObj.id;
-    document.getElementById('eval-numero-registro').value = evalObj.numero_evaluacion;
-    document.getElementById('eval-canal-oculto').value = evalObj.canal;
-    document.getElementById('eval-subtipo-oculto').value = evalObj.subtipo_evaluacion || 'Crear nueva evaluación';
-
-    await poblarSelectorAgentesRoster();
-
-    esEdicionCalibracionActiva = Boolean(evalObj.es_calibracion);
-    const btnVolver = document.getElementById('btn-volver-queues');
-    const txtVolver = document.getElementById('texto-btn-volver-queues');
-    if (btnVolver && txtVolver) {
-        txtVolver.textContent = esEdicionCalibracionActiva ? 'Volver a queue' : 'Volver a Queues';
-        btnVolver.className = esEdicionCalibracionActiva
-            ? 'text-xs font-bold text-purple-700 hover:underline flex items-center gap-1 mb-2'
-            : 'text-xs font-bold text-blue-600 hover:underline flex items-center gap-1 mb-2';
-    }
-
-    const fechaInicioIso = evalObj.fecha_creacion_inicio || new Date().toISOString();
-    document.getElementById('eval-fecha-inicio-iso').value = fechaInicioIso;
-    document.getElementById('display-fecha-inicio-creacion').textContent = new Date(fechaInicioIso).toLocaleString();
-
-    document.getElementById('form-numero-eval-badge').textContent = `#${evalObj.numero_evaluacion}`;
-    document.getElementById('form-badge-categoria').textContent = `Queue: ${evalObj.canal}`;
-    document.getElementById('form-titulo-subcategoria').textContent = evalObj.subtipo_evaluacion || 'Evaluación';
-
-    const badgeEstado = document.getElementById('badge-estado-form');
-    if (evalObj.estado === 'finalizada') {
-        badgeEstado.textContent = 'Guardado Final';
-        badgeEstado.className = 'bg-emerald-100 text-emerald-800 text-xs font-bold px-3 py-1 rounded-full';
-    } else if (evalObj.estado === 'borrador') {
-        badgeEstado.textContent = 'Guardada (Borrador)';
-        badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
-    } else {
-        badgeEstado.textContent = 'Iniciada';
-        badgeEstado.className = 'bg-rose-100 text-rose-800 text-xs font-bold px-3 py-1 rounded-full';
-    }
-
-    const mostrarCalib = (evalObj.es_calibracion || evalObj.canal === 'Auditorias' || puedeGestionarYModificarCalibracion());
-    document.getElementById('box-calibracion').classList.toggle('hidden', !mostrarCalib);
-    const chkCalib = document.getElementById('eval-es-calibracion');
-    chkCalib.checked = Boolean(evalObj.es_calibracion);
-    chkCalib.disabled = !puedeGestionarYModificarCalibracion();
-
-    if (evalObj.evidencia_url_o_texto && evalObj.evidencia_url_o_texto.startsWith('ROSTER:')) {
-        const codRoster = evalObj.evidencia_url_o_texto.split('|')[0].replace('ROSTER:', '').trim();
-        document.getElementById('eval-agente').value = codRoster;
-        actualizarDatosAgenteRoster();
-    }
-
-    if (evalObj.skill_id) document.getElementById('eval-skill').value = evalObj.skill_id;
-    if (evalObj.formulario_id) document.getElementById('eval-form-select').value = evalObj.formulario_id;
-    if (evalObj.id_interaccion_audio) document.getElementById('eval-id-audio').value = evalObj.id_interaccion_audio;
-
-    if (evalObj.fecha_interaccion) {
-        const dt = new Date(evalObj.fecha_interaccion);
-        dt.setMinutes(dt.getMinutes() - dt.getTimezoneOffset());
-        document.getElementById('eval-fecha-interaccion').value = dt.toISOString().slice(0, 16);
-    }
-    document.getElementById('eval-causa-raiz').value = evalObj.hallazgo_causa_raiz || '';
-    document.getElementById('eval-feedback').value = evalObj.feedback_texto || '';
-
-    renderizarRubrica(evalObj.selecciones_criterios || []);
-    const esCalibActual = Boolean(evalObj.es_calibracion);
-    const etiquetaCronometro = esCalibActual
-        ? `Tiempo de calibración (Eval #${evalObj.numero_evaluacion})`
-        : `Editando Eval #${evalObj.numero_evaluacion}`;
+    const etiquetaCronometro = esAuditoriaActual
+        ? `Gestión Auditoría (Eval #${evalObj.numero_evaluacion})`
+        : esCalibActual
+            ? `Tiempo de calibración (Eval #${evalObj.numero_evaluacion})`
+            : esCSATActual
+                ? `Gestión CSAT (Eval #${evalObj.numero_evaluacion})`
+                : `Editando Eval #${evalObj.numero_evaluacion}`;
 
     iniciarOContinuarCronometro('tab-nueva-eval', etiquetaCronometro, false, {
         numeroEvaluacion: evalObj.numero_evaluacion,
-        esCalibracion: esCalibActual
+        esCalibracion: esCalibActual,
+        esCSAT: esCSATActual,
+        esAuditoria: esAuditoriaActual
     });
+
     iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
     window.scrollTo(0, 0);
 
@@ -4994,6 +5084,8 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             actualizarPanelConteoNuevaEvaluacion();
             renderizarListaMisCalibraciones();
             renderizarTablaGlobal();
+            poblarSelectorIndividuosDashboard();
+            renderizarDashboardDinamico();
         }
 
         function renderizarTablaGlobal() {
