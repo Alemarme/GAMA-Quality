@@ -3305,7 +3305,7 @@ renderizarListaMisCalibraciones = function () {
             document.getElementById('timer-reloj-display').textContent = formatearSegundos(segTranscurridos);
         }
 
-                        function esTramoDeTiempoMuerto(nombrePantalla, metaEstado = null) {
+        function esTramoDeTiempoMuerto(nombrePantalla, metaEstado = null) {
             if (!nombrePantalla) return true;
             const nombreLower = String(nombrePantalla).toLowerCase();
 
@@ -3367,7 +3367,7 @@ renderizarListaMisCalibraciones = function () {
                 }
             });
 
-                                    if (esTramoDeTiempoMuerto(pantallaFinal, metaEstado)) {
+                if (esTramoDeTiempoMuerto(pantallaFinal, metaEstado)) {
                 let razonTM = `Navegación / ${pantallaFinal}`;
                 let comentarioTM = dupInfo.esDuplicado
                     ? `Pestaña duplicada (${dupInfo.paginasAbiertas})`
@@ -3615,14 +3615,6 @@ renderizarListaMisCalibraciones = function () {
             poblarSelectorIndividuosDashboard();
             renderizarDashboardDinamico();
         }
-
-        function poblarSelectorIndividuosDashboard() {
-            const modo = document.getElementById('select-tipo-dashboard').value;
-            const selIndiv = document.getElementById('select-individuo-dashboard');
-            selIndiv.innerHTML = `<option value="ALL">Vista Global / Consolidado Equipo</option>`;
-
-            if (modo === 'agentes') {
-                let agentesLista = ROSTER_DATA_PRUEBA;
                 if (['Team Lead', 'Team_Lead'].includes(perfilActual.rol)) {
                     const eq = ROSTER_DATA_PRUEBA.filter(a => a.supervisor.toLowerCase() === perfilActual.nombre_completo.toLowerCase());
                     if (eq.length > 0) agentesLista = eq;
@@ -4312,40 +4304,113 @@ renderizarListaMisCalibraciones = function () {
             abrirEvaluacionExistente(nuevaEval);
         }
 
+        async function abrirEvaluacionExistente(evalObj) {
+            if (Boolean(evalObj.es_calibracion) && !puedeModificarEvaluacionSeleccionada(evalObj)) {
+                alert('Acceso denegado: Únicamente los roles Manager, Administrador, Supervisor QA y Cliente tienen permitido modificar una evaluación guardada para calibración.');
+                return;
+            }
+
+            document.getElementById('hub-categorias-eval').classList.add('hidden');
+            document.getElementById('contenedor-form-eval').classList.remove('hidden');
+
+            document.getElementById('eval-form').reset();
+            document.getElementById('eval-id-registro').value = evalObj.id;
+            document.getElementById('eval-numero-registro').value = evalObj.numero_evaluacion;
+            document.getElementById('eval-canal-oculto').value = evalObj.canal;
+            document.getElementById('eval-subtipo-oculto').value = evalObj.subtipo_evaluacion || 'Crear nueva evaluación';
+
+            await poblarSelectorAgentesRoster();
+
+            esEdicionCalibracionActiva = Boolean(evalObj.es_calibracion);
+            const btnVolver = document.getElementById('btn-volver-queues');
+            const txtVolver = document.getElementById('texto-btn-volver-queues');
+            if (btnVolver && txtVolver) {
+                txtVolver.textContent = esEdicionCalibracionActiva ? 'Volver a queue' : 'Volver a Queues';
+                btnVolver.className = esEdicionCalibracionActiva
+                    ? 'text-xs font-bold text-purple-700 hover:underline flex items-center gap-1 mb-2'
+                    : 'text-xs font-bold text-blue-600 hover:underline flex items-center gap-1 mb-2';
+            }
+
+            const fechaInicioIso = evalObj.fecha_creacion_inicio || new Date().toISOString();
+            document.getElementById('eval-fecha-inicio-iso').value = fechaInicioIso;
+            document.getElementById('display-fecha-inicio-creacion').textContent = new Date(fechaInicioIso).toLocaleString();
+
+            document.getElementById('form-numero-eval-badge').textContent = `#${evalObj.numero_evaluacion}`;
+            document.getElementById('form-badge-categoria').textContent = `Queue: ${evalObj.canal}`;
+            document.getElementById('form-titulo-subcategoria').textContent = evalObj.subtipo_evaluacion || 'Evaluación';
+
+            const badgeEstado = document.getElementById('badge-estado-form');
+            if (evalObj.estado === 'finalizada') {
+                badgeEstado.textContent = 'Guardado Final';
+                badgeEstado.className = 'bg-emerald-100 text-emerald-800 text-xs font-bold px-3 py-1 rounded-full';
+            } else if (evalObj.estado === 'borrador') {
+                badgeEstado.textContent = 'Guardada (Borrador)';
+                badgeEstado.className = 'bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full';
+            } else {
+                badgeEstado.textContent = 'Iniciada';
+                badgeEstado.className = 'bg-rose-100 text-rose-800 text-xs font-bold px-3 py-1 rounded-full';
+            }
+
+            const mostrarCalib = (evalObj.es_calibracion || evalObj.canal === 'Auditorias' || puedeGestionarYModificarCalibracion());
+            document.getElementById('box-calibracion').classList.toggle('hidden', !mostrarCalib);
+            const chkCalib = document.getElementById('eval-es-calibracion');
+            chkCalib.checked = Boolean(evalObj.es_calibracion);
+            chkCalib.disabled = !puedeGestionarYModificarCalibracion();
+
+            if (evalObj.evidencia_url_o_texto && evalObj.evidencia_url_o_texto.startsWith('ROSTER:')) {
+                const codRoster = evalObj.evidencia_url_o_texto.split('|')[0].replace('ROSTER:', '').trim();
+                document.getElementById('eval-agente').value = codRoster;
+                actualizarDatosAgenteRoster();
+            }
+
+            if (evalObj.skill_id) document.getElementById('eval-skill').value = evalObj.skill_id;
+            if (evalObj.formulario_id) document.getElementById('eval-form-select').value = evalObj.formulario_id;
+            if (evalObj.id_interaccion_audio) document.getElementById('eval-id-audio').value = evalObj.id_interaccion_audio;
+
+            if (evalObj.fecha_interaccion) {
+                const dt = new Date(evalObj.fecha_interaccion);
+                dt.setMinutes(dt.getMinutes() - dt.getTimezoneOffset());
+                document.getElementById('eval-fecha-interaccion').value = dt.toISOString().slice(0, 16);
+            }
+            document.getElementById('eval-causa-raiz').value = evalObj.hallazgo_causa_raiz || '';
+            document.getElementById('eval-feedback').value = evalObj.feedback_texto || '';
+
+            renderizarRubrica(evalObj.selecciones_criterios || []);
+
             const esCalibActual = Boolean(evalObj.es_calibracion);
-    const canalLowerEval = String(evalObj.canal || '').toLowerCase();
-    const subtipoLowerEval = String(evalObj.subtipo_evaluacion || '').toLowerCase();
+            const canalLowerEval = String(evalObj.canal || '').toLowerCase();
+            const subtipoLowerEval = String(evalObj.subtipo_evaluacion || '').toLowerCase();
 
-    const esCSATActual = Boolean(canalLowerEval.includes('csat') || subtipoLowerEval.includes('csat'));
-    const esAuditoriaActual = Boolean(
-        canalLowerEval.includes('auditoria') ||
-        canalLowerEval.includes('auditoría') ||
-        subtipoLowerEval.includes('auditoria') ||
-        subtipoLowerEval.includes('auditoría')
-    );
+            const esCSATActual = Boolean(canalLowerEval.includes('csat') || subtipoLowerEval.includes('csat'));
+            const esAuditoriaActual = Boolean(
+                canalLowerEval.includes('auditoria') ||
+                canalLowerEval.includes('auditoría') ||
+                subtipoLowerEval.includes('auditoria') ||
+                subtipoLowerEval.includes('auditoría')
+            );
 
-    const etiquetaCronometro = esAuditoriaActual
-        ? `Gestión Auditoría (Eval #${evalObj.numero_evaluacion})`
-        : esCalibActual
-            ? `Tiempo de calibración (Eval #${evalObj.numero_evaluacion})`
-            : esCSATActual
-                ? `Gestión CSAT (Eval #${evalObj.numero_evaluacion})`
-                : `Editando Eval #${evalObj.numero_evaluacion}`;
+            const etiquetaCronometro = esAuditoriaActual
+                ? `Gestión Auditoría (Eval #${evalObj.numero_evaluacion})`
+                : esCalibActual
+                    ? `Tiempo de calibración (Eval #${evalObj.numero_evaluacion})`
+                    : esCSATActual
+                        ? `Gestión CSAT (Eval #${evalObj.numero_evaluacion})`
+                        : `Editando Eval #${evalObj.numero_evaluacion}`;
 
-    iniciarOContinuarCronometro('tab-nueva-eval', etiquetaCronometro, false, {
-        numeroEvaluacion: evalObj.numero_evaluacion,
-        esCalibracion: esCalibActual,
-        esCSAT: esCSATActual,
-        esAuditoria: esAuditoriaActual
-    });
+            iniciarOContinuarCronometro('tab-nueva-eval', etiquetaCronometro, false, {
+                numeroEvaluacion: evalObj.numero_evaluacion,
+                esCalibracion: esCalibActual,
+                esCSAT: esCSATActual,
+                esAuditoria: esAuditoriaActual
+            });
 
-    iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
-    window.scrollTo(0, 0);
+            iniciarRastreoAuditoriaEvaluacion(evalObj, 'edicion');
+            window.scrollTo(0, 0);
 
-    hayCambiosSinGuardar = false;
-    ultimoCambioTimestamp = Date.now();
-    iniciarMonitorAutoguardado();
-}
+            hayCambiosSinGuardar = false;
+            ultimoCambioTimestamp = Date.now();
+            iniciarMonitorAutoguardado();
+        }
 
         function manejarSalidaEvaluacion() {
     finalizarRastreoAuditoriaEvaluacion(false);
