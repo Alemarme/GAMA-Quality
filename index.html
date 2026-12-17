@@ -3615,21 +3615,7 @@ renderizarListaMisCalibraciones = function () {
             poblarSelectorIndividuosDashboard();
             renderizarDashboardDinamico();
         }
-                if (['Team Lead', 'Team_Lead'].includes(perfilActual.rol)) {
-                    const eq = ROSTER_DATA_PRUEBA.filter(a => a.supervisor.toLowerCase() === perfilActual.nombre_completo.toLowerCase());
-                    if (eq.length > 0) agentesLista = eq;
-                }
-                agentesLista.forEach(ag => {
-                    selIndiv.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo} · ${ag.campana})</option>`;
-                });
-            } else {
-                const qasUnicos = [...new Map(DATA_QA_DASHBOARD.map(item => [item.codigo, item])).values()];
-                qasUnicos.forEach(q => {
-                    selIndiv.innerHTML += `<option value="${q.codigo}">${q.qa} (${q.codigo})</option>`;
-                });
-            }
-        }
-
+                
                 function poblarSelectorIndividuosDashboard() {
             const modo = document.getElementById('select-tipo-dashboard').value;
             const selIndiv = document.getElementById('select-individuo-dashboard');
