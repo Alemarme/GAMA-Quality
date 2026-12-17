@@ -3009,18 +3009,21 @@ renderizarListaMisCalibraciones = function () {
 
             const sesionesPermitidas = obtenerSesionesCalibracionPermitidasParaUsuario();
 
-            let sesionObjetivo = null;
+                        let sesionObjetivo = null;
+            const canalBaseBuscado = analizarQueueYVariante(canal).canalBase;
+
             if (
                 sesionCalibracionActiva &&
-                normalizarNombreQueueCalib(sesionCalibracionActiva.queue_calibracion || sesionCalibracionActiva.queue_original) === normalizarNombreQueueCalib(canal) &&
+                analizarQueueYVariante(sesionCalibracionActiva.queue_calibracion || sesionCalibracionActiva.queue_original).canalBase === canalBaseBuscado &&
                 sesionesPermitidas.some(s => Number(s.numero_evaluacion) === Number(sesionCalibracionActiva.numero_evaluacion))
             ) {
                 sesionObjetivo = sesionCalibracionActiva;
             } else {
                 sesionObjetivo = sesionesPermitidas.find(
-                    s => normalizarNombreQueueCalib(s.queue_calibracion) === normalizarNombreQueueCalib(canal)
+                    s => analizarQueueYVariante(s.queue_calibracion).canalBase === canalBaseBuscado
                 ) || null;
             }
+
 
             if (!sesionObjetivo) {
                 mostrarPopUpAvisoCalibracion(
@@ -7472,6 +7475,5 @@ iniciarCalibracionDesdeConvocatoria = async function (convId) {
         </div>
     </div>
 </div>
-
 </body>
 </html>
