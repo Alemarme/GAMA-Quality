@@ -3593,6 +3593,20 @@ renderizarListaMisCalibraciones = function () {
             iniciarOContinuarCronometro(tabId, null, forzarReinicioCero);
         }
 
+                function esEvaluacionDeAuditoria(ev) {
+            if (!ev) return false;
+            const canal = String(ev.canal || '').toLowerCase();
+            const subtipo = String(ev.subtipo_evaluacion || '').toLowerCase();
+            return canal.includes('auditoria') || canal.includes('auditoría') || subtipo.includes('auditoria') || subtipo.includes('auditoría');
+        }
+
+        function coincidenNombresPersona(nombreA, nombreB) {
+            const a = String(nombreA || '').trim().toLowerCase();
+            const b = String(nombreB || '').trim().toLowerCase();
+            if (!a || !b) return false;
+            return a === b || a.includes(b) || b.includes(a);
+        }
+
         function configurarDashboardSegunPermisos() {
             const boxTipo = document.getElementById('box-selector-tipo-dashboard');
             const boxIndiv = document.getElementById('box-selector-individuo-dashboard');
@@ -3625,37 +3639,49 @@ renderizarListaMisCalibraciones = function () {
             poblarSelectorIndividuosDashboard();
             renderizarDashboardDinamico();
         }
-                
-                function poblarSelectorIndividuosDashboard() {
+
+        function poblarSelectorIndividuosDashboard() {
             const modo = document.getElementById('select-tipo-dashboard').value;
             const selIndiv = document.getElementById('select-individuo-dashboard');
-            if (!selIndiv) return;
+            if (!selIndiv || !perfilActual) return;
+
             selIndiv.innerHTML = `<option value="ALL">Vista Global / Consolidado Equipo</option>`;
+            const r = perfilActual.rol;
+            const miNombre = perfilActual.nombre_completo || '';
+
+            const evalsFinalizadas = evaluacionesCache.filter(ev => ev.estado === 'finalizada');
 
             if (modo === 'agentes') {
-                // Extraer agentes únicos desde las evaluaciones reales + roster
                 const agentesMap = new Map();
-                evaluacionesCache.forEach(ev => {
+                evalsFinalizadas.forEach(ev => {
+                    if (esEvaluacionDeAuditoria(ev) || Boolean(ev.es_calibracion)) return;
                     const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
-                    const codMatch = (ev.evidencia_url_o_texto || '').match(/^ROSTER:([^|]+)/);
-                    const codigo = codMatch ? codMatch[1].trim() : (ev.agente?.codigo_empleado || ev.agente_id || '');
-                    if (codigo && !agentesMap.has(codigo)) {
+                    const codigo = agInfo.codigo || ev.agente_id || agInfo.nombre;
+                    if (!codigo) return;
+
+                    if (['Team Lead', 'Team_Lead', 'Supervisor'].includes(r)) {
+                        if (!coincidenNombresPersona(agInfo.supervisor, miNombre)) return;
+                    } else if (r === 'Manager') {
+                        if (!coincidenNombresPersona(agInfo.manager, miNombre)) return;
+                    }
+
+                    if (!agentesMap.has(codigo)) {
                         agentesMap.set(codigo, { codigo, nombre: agInfo.nombre, supervisor: agInfo.supervisor });
                     }
                 });
 
-                let lista = Array.from(agentesMap.values());
-                if (['Team Lead', 'Team_Lead', 'Supervisor'].includes(perfilActual.rol)) {
-                    const propios = lista.filter(a => (a.supervisor || '').toLowerCase().includes(perfilActual.nombre_completo.toLowerCase()));
-                    if (propios.length > 0) lista = propios;
-                }
-
-                lista.sort((a, b) => a.nombre.localeCompare(b.nombre)).forEach(ag => {
-                    selIndiv.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo})</option>`;
-                });
+                Array.from(agentesMap.values())
+                    .sort((a, b) => a.nombre.localeCompare(b.nombre))
+                    .forEach(ag => {
+                        selIndiv.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo})</option>`;
+                    });
             } else {
-                // Listar analistas QA reales desde usuariosCache
-                const qas = usuariosCache.filter(u => u.activo && (u.rol?.startsWith('QA') || u.rol === 'Supervisor QA'));
+                let qas = usuariosCache.filter(u => u.activo && (u.rol?.startsWith('QA') || u.rol === 'Supervisor QA'));
+                if (esRolSupervisorQA()) {
+                    qas = qas.filter(q => q.supervisor_id === perfilActual.id || q.id === perfilActual.id);
+                } else if (r === 'Manager') {
+                    qas = qas.filter(q => q.manager_id === perfilActual.id);
+                }
                 qas.forEach(q => {
                     selIndiv.innerHTML += `<option value="${q.id}">${q.nombre_completo} (${q.codigo_empleado || q.rol})</option>`;
                 });
@@ -3667,182 +3693,277 @@ renderizarListaMisCalibraciones = function () {
             const modo = document.getElementById('select-tipo-dashboard').value;
             const filtroIndiv = document.getElementById('select-individuo-dashboard').value;
             const r = perfilActual.rol;
+            const miNombre = perfilActual.nombre_completo || '';
 
-            // Solo evaluaciones guardadas (no calibraciones) para las métricas operativas
-            const evalsReales = evaluacionesCache.filter(ev => !Boolean(ev.es_calibracion) && ev.estado === 'finalizada');
+            const evalsFinalizadas = evaluacionesCache.filter(ev => ev.estado === 'finalizada');
 
-            if (modo === 'agentes') {
-                document.getElementById('titulo-dashboard-dinamico').textContent = 'Panel de Rendimiento Operativo · Agentes (Datos Reales)';
-
-                let registros = evalsReales.map(ev => {
+            // ---------------------------------------------------------
+            // CASO 1: ROL QA -> Ve únicamente sus AUDITORÍAS finalizadas
+            //         donde su nombre esté en "Agente a Evaluar (Roster) *"
+            // ---------------------------------------------------------
+            if (esRolQA()) {
+                const misAuditorias = evalsFinalizadas.filter(ev => {
+                    if (!esEvaluacionDeAuditoria(ev)) return false;
                     const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
-                    const codMatch = (ev.evidencia_url_o_texto || '').match(/^ROSTER:([^|]+)/);
-                    const codigoAgente = codMatch ? codMatch[1].trim() : (ev.agente?.codigo_empleado || ev.agente_id || 'N/A');
-                    return {
-                        id: `#${ev.numero_evaluacion}`,
-                        rawEval: ev,
-                        codigo: codigoAgente,
-                        agente: agInfo.nombre,
-                        supervisor: agInfo.supervisor || 'No asignado',
-                        campana: ev.canal || 'General',
-                        fecha: new Date(ev.fecha_guardado_final || ev.fecha_creacion_inicio || ev.fecha_evaluacion).toLocaleDateString('es-HN'),
-                        puntaje: Number(ev.calificacion_final || 0),
-                        fallaCritica: Boolean(ev.falla_critica),
-                        confirmacion: ev.revisado_por_agente ? 'Confirmada' : 'Pendiente',
-                        qa: ev.qa?.nombre_completo || 'N/A'
-                    };
+                    return coincidenNombresPersona(agInfo.nombre, miNombre) ||
+                        (perfilActual.codigo_empleado && agInfo.codigo === perfilActual.codigo_empleado);
                 });
 
-                // Filtrado estricto por perfil
-                if (r === 'Agente') {
-                    registros = registros.filter(x =>
-                        x.rawEval.agente_id === perfilActual.id ||
-                        x.codigo === perfilActual.codigo_empleado ||
-                        x.agente.toLowerCase().includes(perfilActual.nombre_completo.toLowerCase())
-                    );
-                } else if (['Team Lead', 'Team_Lead', 'Supervisor'].includes(r)) {
-                    const nombreLider = perfilActual.nombre_completo.toLowerCase();
-                    const idsEquipo = new Set(usuariosCache.filter(u => u.supervisor_id === perfilActual.id).map(u => u.id));
-                    registros = registros.filter(x =>
-                        idsEquipo.has(x.rawEval.agente_id) ||
-                        x.supervisor.toLowerCase().includes(nombreLider)
-                    );
-                    if (filtroIndiv !== 'ALL') registros = registros.filter(x => x.codigo === filtroIndiv);
-                } else {
-                    if (filtroIndiv !== 'ALL') registros = registros.filter(x => x.codigo === filtroIndiv);
-                }
+                const calProm = misAuditorias.length
+                    ? (misAuditorias.reduce((s, x) => s + Number(x.calificacion_final || 0), 0) / misAuditorias.length)
+                    : 0;
+                const fallas = misAuditorias.filter(ev => Boolean(ev.falla_critica)).length;
+                const confirmadas = misAuditorias.filter(ev => Boolean(ev.revisado_por_agente)).length;
+                const tasaConf = misAuditorias.length ? (confirmadas / misAuditorias.length) * 100 : 0;
 
-                const ref = registros[0];
-                const esIndividual = (r === 'Agente' || filtroIndiv !== 'ALL');
-                document.getElementById('meta-dash-nombre').textContent = esIndividual ? (ref?.agente || perfilActual.nombre_completo) : 'Consolidado Global / Equipo';
-                document.getElementById('meta-dash-codigo').textContent = esIndividual ? (ref?.codigo || perfilActual.codigo_empleado || '-') : `${registros.length} Evaluaciones`;
-                document.getElementById('meta-dash-supervisor').textContent = esIndividual ? (ref?.supervisor || '-') : 'Todos los Equipos';
-                document.getElementById('meta-dash-campana').textContent = esIndividual ? (ref?.campana || '-') : 'Multicampaña';
+                document.getElementById('titulo-dashboard-dinamico').textContent = 'Mis Auditorías QA Finalizadas (Base 100)';
+                document.getElementById('meta-dash-nombre').textContent = miNombre;
+                document.getElementById('meta-dash-codigo').textContent = perfilActual.codigo_empleado || '-';
+                document.getElementById('meta-dash-supervisor').textContent = r;
+                document.getElementById('meta-dash-campana').textContent = 'Queue: Auditorias';
 
-                const calProm = registros.length ? (registros.reduce((s, x) => s + x.puntaje, 0) / registros.length) : 0;
-                const fallas = registros.filter(x => x.fallaCritica).length;
-                const tasaConf = registros.length ? (registros.filter(x => x.confirmacion === 'Confirmada').length / registros.length) * 100 : 0;
-
-                document.getElementById('kpi-label-1').textContent = 'Evaluaciones Finalizadas';
-                document.getElementById('kpi-val-1').textContent = registros.length;
-                document.getElementById('kpi-label-2').textContent = 'Calidad QA Promedio';
+                document.getElementById('kpi-label-1').textContent = 'Auditorías Finalizadas';
+                document.getElementById('kpi-val-1').textContent = misAuditorias.length;
+                document.getElementById('kpi-label-2').textContent = 'Promedio Auditorías (Base 100)';
                 document.getElementById('kpi-val-2').textContent = `${calProm.toFixed(1)}%`;
                 document.getElementById('kpi-label-3').textContent = 'Fallas Críticas (Auto-Fail)';
                 document.getElementById('kpi-val-3').textContent = fallas;
                 document.getElementById('kpi-label-4').textContent = 'Tasa de Confirmación';
                 document.getElementById('kpi-val-4').textContent = `${tasaConf.toFixed(0)}%`;
 
-                document.getElementById('titulo-tabla-dashboard').textContent = 'Evaluaciones Operativas (Datos Reales)';
+                document.getElementById('titulo-tabla-dashboard').textContent = 'Mis Auditorías Finalizadas';
                 document.getElementById('thead-dashboard-dinamico').innerHTML = `
                     <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
                         <th class="py-3 px-4">ID Eval</th>
-                        <th class="py-3 px-4">Agente</th>
+                        <th class="py-3 px-4">QA Auditado</th>
                         <th class="py-3 px-4">Queue</th>
                         <th class="py-3 px-4">Fecha</th>
-                        <th class="py-3 px-4">Puntaje QA</th>
+                        <th class="py-3 px-4">Puntaje (Base 100)</th>
                         <th class="py-3 px-4">Falla Crítica</th>
-                        <th class="py-3 px-4">Confirmación</th>
-                        <th class="py-3 px-4">Analista QA</th>
+                        <th class="py-3 px-4">Auditor</th>
                     </tr>`;
 
-                document.getElementById('tbody-dashboard-dinamico').innerHTML = registros.length
-                    ? registros.map(row => `
+                document.getElementById('tbody-dashboard-dinamico').innerHTML = misAuditorias.length
+                    ? misAuditorias.map(ev => {
+                        const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
+                        const puntaje = Number(ev.calificacion_final || 0);
+                        const fechaTxt = new Date(ev.fecha_guardado_final || ev.fecha_creacion_inicio || ev.fecha_evaluacion).toLocaleDateString('es-HN');
+                        return `
+                            <tr class="hover:bg-slate-50">
+                                <td class="py-2.5 px-4 font-mono font-bold text-blue-700">#${ev.numero_evaluacion}</td>
+                                <td class="py-2.5 px-4 font-medium">${agInfo.nombre}</td>
+                                <td class="py-2.5 px-4 text-xs">${ev.canal || 'Auditorias'}</td>
+                                <td class="py-2.5 px-4 text-xs text-slate-500">${fechaTxt}</td>
+                                <td class="py-2.5 px-4 font-bold ${puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${puntaje.toFixed(1)}%</td>
+                                <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${ev.falla_critica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${ev.falla_critica ? 'Sí' : 'No'}</span></td>
+                                <td class="py-2.5 px-4 text-xs text-slate-600">${ev.qa?.nombre_completo || 'N/A'}</td>
+                            </tr>`;
+                    }).join('')
+                    : `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay auditorías finalizadas registradas a tu nombre.</td></tr>`;
+                return;
+            }
+
+            // ---------------------------------------------------------
+            // CASO 2: SUPERVISOR DE QA -> Ve el porcentaje de sus QA
+            // ---------------------------------------------------------
+            if (esRolSupervisorQA() || (modo === 'qa' && esRolAdminOManager())) {
+                const auditoriasFinalizadas = evalsFinalizadas.filter(ev => esEvaluacionDeAuditoria(ev));
+
+                const registrosQA = auditoriasFinalizadas.map(ev => {
+                    const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
+                    return {
+                        ev,
+                        id: `#${ev.numero_evaluacion}`,
+                        qaNombre: agInfo.nombre,
+                        qaCodigo: agInfo.codigo || 'QA',
+                        supervisor: agInfo.supervisor || 'Sin asignar',
+                        manager: agInfo.manager || 'Sin asignar',
+                        fecha: new Date(ev.fecha_guardado_final || ev.fecha_creacion_inicio || ev.fecha_evaluacion).toLocaleDateString('es-HN'),
+                        puntaje: Number(ev.calificacion_final || 0),
+                        fallaCritica: Boolean(ev.falla_critica),
+                        auditor: ev.qa?.nombre_completo || 'N/A'
+                    };
+                }).filter(item => {
+                    if (esRolSupervisorQA()) {
+                        return coincidenNombresPersona(item.supervisor, miNombre);
+                    }
+                    if (r === 'Manager') {
+                        return coincidenNombresPersona(item.manager, miNombre);
+                    }
+                    return true;
+                });
+
+                const filtrados = (filtroIndiv !== 'ALL')
+                    ? registrosQA.filter(item => {
+                        const uObj = usuariosCache.find(u => u.id === filtroIndiv);
+                        return uObj ? coincidenNombresPersona(item.qaNombre, uObj.nombre_completo) : true;
+                    })
+                    : registrosQA;
+
+                const promQA = filtrados.length
+                    ? (filtrados.reduce((s, x) => s + x.puntaje, 0) / filtrados.length)
+                    : 0;
+                const fallasQA = filtrados.filter(x => x.fallaCritica).length;
+                const qasUnicos = new Set(filtrados.map(x => x.qaNombre)).size;
+
+                document.getElementById('titulo-dashboard-dinamico').textContent = 'Panel de Supervisor de QA · Porcentaje de sus QA (Base 100)';
+                document.getElementById('meta-dash-nombre').textContent = miNombre;
+                document.getElementById('meta-dash-codigo').textContent = `${qasUnicos} QA(s)`;
+                document.getElementById('meta-dash-supervisor').textContent = r;
+                document.getElementById('meta-dash-campana').textContent = 'Queue: Auditorias';
+
+                document.getElementById('kpi-label-1').textContent = 'Auditorías Finalizadas';
+                document.getElementById('kpi-val-1').textContent = filtrados.length;
+                document.getElementById('kpi-label-2').textContent = 'Promedio de sus QA (Base 100)';
+                document.getElementById('kpi-val-2').textContent = `${promQA.toFixed(1)}%`;
+                document.getElementById('kpi-label-3').textContent = 'Fallas Críticas (Auto-Fail)';
+                document.getElementById('kpi-val-3').textContent = fallasQA;
+                document.getElementById('kpi-label-4').textContent = 'QA Evaluados';
+                document.getElementById('kpi-val-4').textContent = qasUnicos;
+
+                document.getElementById('titulo-tabla-dashboard').textContent = 'Detalle de Auditorías Finalizadas de su Equipo QA';
+                document.getElementById('thead-dashboard-dinamico').innerHTML = `
+                    <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                        <th class="py-3 px-4">ID Eval</th>
+                        <th class="py-3 px-4">Analista QA</th>
+                        <th class="py-3 px-4">Supervisor</th>
+                        <th class="py-3 px-4">Fecha</th>
+                        <th class="py-3 px-4">Puntaje (Base 100)</th>
+                        <th class="py-3 px-4">Falla Crítica</th>
+                        <th class="py-3 px-4">Auditor</th>
+                    </tr>`;
+
+                document.getElementById('tbody-dashboard-dinamico').innerHTML = filtrados.length
+                    ? filtrados.map(row => `
                         <tr class="hover:bg-slate-50">
                             <td class="py-2.5 px-4 font-mono font-bold text-blue-700">${row.id}</td>
-                            <td class="py-2.5 px-4 font-medium">${row.agente} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
-                            <td class="py-2.5 px-4 text-xs">${row.campana}</td>
+                            <td class="py-2.5 px-4 font-medium">${row.qaNombre} <span class="text-xs text-slate-400">(${row.qaCodigo})</span></td>
+                            <td class="py-2.5 px-4 text-xs text-slate-600">${row.supervisor}</td>
                             <td class="py-2.5 px-4 text-xs text-slate-500">${row.fecha}</td>
                             <td class="py-2.5 px-4 font-bold ${row.puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${row.puntaje.toFixed(1)}%</td>
                             <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${row.fallaCritica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${row.fallaCritica ? 'Sí' : 'No'}</span></td>
-                            <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${row.confirmacion === 'Confirmada' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${row.confirmacion}</span></td>
-                            <td class="py-2.5 px-4 text-xs text-slate-600">${row.qa}</td>
+                            <td class="py-2.5 px-4 text-xs text-slate-600">${row.auditor}</td>
                         </tr>`).join('')
-                    : `<tr><td colspan="8" class="py-6 text-center text-slate-400 text-xs">No hay evaluaciones finalizadas registradas para este perfil.</td></tr>`;
-
-            } else {
-                document.getElementById('titulo-dashboard-dinamico').textContent = 'Panel de Gestión de Calidad · Analistas QA (Datos Reales)';
-
-                // Determinar qué analistas QA mostrar según el rol
-                let qasObjetivo = usuariosCache.filter(u => u.activo && (u.rol?.startsWith('QA') || u.rol === 'Supervisor QA'));
-                if (esRolQA()) {
-                    qasObjetivo = qasObjetivo.filter(q => q.id === perfilActual.id);
-                    if (qasObjetivo.length === 0) qasObjetivo = [perfilActual];
-                } else if (filtroIndiv !== 'ALL') {
-                    qasObjetivo = qasObjetivo.filter(q => q.id === filtroIndiv);
-                }
-
-                const resumenPorQA = qasObjetivo.map(qaUser => {
-                    const evalsHechas = evaluacionesCache.filter(ev => ev.qa_id === qaUser.id && !Boolean(ev.es_calibracion));
-                    const finalizadas = evalsHechas.filter(ev => ev.estado === 'finalizada');
-                    const borradores = evalsHechas.filter(ev => ev.estado === 'borrador');
-                    const iniciadas = evalsHechas.filter(ev => ev.estado === 'iniciada');
-                    const autoFails = finalizadas.filter(ev => Boolean(ev.falla_critica)).length;
-                    const promedioCalidad = finalizadas.length
-                        ? (finalizadas.reduce((s, x) => s + Number(x.calificacion_final || 0), 0) / finalizadas.length)
-                        : 0;
-
-                    return {
-                        id: qaUser.id,
-                        codigo: qaUser.codigo_empleado || 'QA',
-                        nombre: qaUser.nombre_completo,
-                        rol: qaUser.rol,
-                        totalRealizadas: evalsHechas.length,
-                        finalizadas: finalizadas.length,
-                        borradores: borradores.length,
-                        iniciadas: iniciadas.length,
-                        autoFails,
-                        promedioCalidad
-                    };
-                });
-
-                const totalFinalizadas = resumenPorQA.reduce((s, x) => s + x.finalizadas, 0);
-                const totalBorradores = resumenPorQA.reduce((s, x) => s + x.borradores, 0);
-                const totalAutoFails = resumenPorQA.reduce((s, x) => s + x.autoFails, 0);
-                const promGlobalQA = resumenPorQA.length
-                    ? (resumenPorQA.reduce((s, x) => s + x.promedioCalidad, 0) / resumenPorQA.length)
-                    : 0;
-
-                const esIndividualQA = (esRolQA() || filtroIndiv !== 'ALL');
-                const refQA = resumenPorQA[0];
-                document.getElementById('meta-dash-nombre').textContent = esIndividualQA ? (refQA?.nombre || perfilActual.nombre_completo) : 'Consolidado Equipo QA';
-                document.getElementById('meta-dash-codigo').textContent = esIndividualQA ? (refQA?.codigo || perfilActual.codigo_empleado || '-') : `${resumenPorQA.length} Analistas`;
-                document.getElementById('meta-dash-supervisor').textContent = esIndividualQA ? (refQA?.rol || perfilActual.rol) : 'Supervisión QA Global';
-                document.getElementById('meta-dash-campana').textContent = 'Histórico en Vivo';
-
-                document.getElementById('kpi-label-1').textContent = 'Evaluaciones Finalizadas';
-                document.getElementById('kpi-val-1').textContent = totalFinalizadas;
-                document.getElementById('kpi-label-2').textContent = 'Nota Promedio Otorgada';
-                document.getElementById('kpi-val-2').textContent = `${promGlobalQA.toFixed(1)}%`;
-                document.getElementById('kpi-label-3').textContent = 'Auto-Fails Detectados';
-                document.getElementById('kpi-val-3').textContent = totalAutoFails;
-                document.getElementById('kpi-label-4').textContent = 'En Borrador';
-                document.getElementById('kpi-val-4').textContent = totalBorradores;
-
-                document.getElementById('titulo-tabla-dashboard').textContent = 'Productividad por Analista QA (Datos Reales)';
-                document.getElementById('thead-dashboard-dinamico').innerHTML = `
-                    <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
-                        <th class="py-3 px-4">Analista QA</th>
-                        <th class="py-3 px-4">Rol</th>
-                        <th class="py-3 px-4">Finalizadas</th>
-                        <th class="py-3 px-4">Borradores</th>
-                        <th class="py-3 px-4">Iniciadas</th>
-                        <th class="py-3 px-4">Auto-Fails</th>
-                        <th class="py-3 px-4">Promedio Otorgado</th>
-                    </tr>`;
-
-                document.getElementById('tbody-dashboard-dinamico').innerHTML = resumenPorQA.length
-                    ? resumenPorQA.map(row => `
-                        <tr class="hover:bg-slate-50">
-                            <td class="py-2.5 px-4 font-medium">${row.nombre} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
-                            <td class="py-2.5 px-4 text-xs"><span class="bg-slate-100 px-2 py-0.5 rounded font-semibold">${row.rol}</span></td>
-                            <td class="py-2.5 px-4 font-bold text-emerald-700">${row.finalizadas}</td>
-                            <td class="py-2.5 px-4 font-bold text-amber-600">${row.borradores}</td>
-                            <td class="py-2.5 px-4 font-bold text-rose-600">${row.iniciadas}</td>
-                            <td class="py-2.5 px-4 font-bold ${row.autoFails === 0 ? 'text-slate-600' : 'text-red-600'}">${row.autoFails}</td>
-                            <td class="py-2.5 px-4 font-bold text-blue-700">${row.promedioCalidad.toFixed(1)}%</td>
-                        </tr>`).join('')
-                    : `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay analistas QA registrados.</td></tr>`;
+                    : `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay auditorías finalizadas para los QA asignados a tu supervisión.</td></tr>`;
+                return;
             }
+
+            // ---------------------------------------------------------
+            // CASO 3: AGENTE, SUPERVISOR/TL, MANAGER, ADMIN, CLIENTE
+            // ---------------------------------------------------------
+            const evalsOperativas = evalsFinalizadas.filter(ev => !Boolean(ev.es_calibracion) && !esEvaluacionDeAuditoria(ev));
+
+            let registros = evalsOperativas.map(ev => {
+                const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
+                return {
+                    id: `#${ev.numero_evaluacion}`,
+                    rawEval: ev,
+                    codigo: agInfo.codigo || ev.agente_id || 'N/A',
+                    agente: agInfo.nombre,
+                    supervisor: agInfo.supervisor || 'Sin asignar',
+                    manager: agInfo.manager || 'Sin asignar',
+                    campana: ev.canal || 'General',
+                    fecha: new Date(ev.fecha_guardado_final || ev.fecha_creacion_inicio || ev.fecha_evaluacion).toLocaleDateString('es-HN'),
+                    puntaje: Number(ev.calificacion_final || 0),
+                    fallaCritica: Boolean(ev.falla_critica),
+                    confirmacion: ev.revisado_por_agente ? 'Confirmada' : 'Pendiente',
+                    qa: ev.qa?.nombre_completo || 'N/A'
+                };
+            });
+
+            if (r === 'Agente') {
+                registros = registros.filter(x =>
+                    coincidenNombresPersona(x.agente, miNombre) ||
+                    (perfilActual.codigo_empleado && x.codigo === perfilActual.codigo_empleado)
+                );
+            } else if (['Team Lead', 'Team_Lead', 'Supervisor'].includes(r)) {
+                registros = registros.filter(x => coincidenNombresPersona(x.supervisor, miNombre));
+                if (filtroIndiv !== 'ALL') registros = registros.filter(x => x.codigo === filtroIndiv);
+            } else if (r === 'Manager') {
+                registros = registros.filter(x => coincidenNombresPersona(x.manager, miNombre));
+                if (filtroIndiv !== 'ALL') registros = registros.filter(x => x.codigo === filtroIndiv);
+            } else {
+                if (filtroIndiv !== 'ALL') registros = registros.filter(x => x.codigo === filtroIndiv);
+            }
+
+            // Cálculo del promedio base 100 según rol:
+            // - Manager: promedio de las evaluaciones de todos sus supervisores (promedio de promedios por supervisor)
+            // - Agente / Supervisor / Admin / Cliente: promedio directo de sus registros
+            let calProm = 0;
+            let labelPromedio = 'Calidad QA Promedio (Base 100)';
+
+            if (r === 'Manager' && filtroIndiv === 'ALL' && registros.length > 0) {
+                const gruposSup = {};
+                registros.forEach(reg => {
+                    const supKey = reg.supervisor || 'Sin Supervisor';
+                    if (!gruposSup[supKey]) gruposSup[supKey] = [];
+                    gruposSup[supKey].push(reg.puntaje);
+                });
+                const promediosPorSup = Object.values(gruposSup).map(arr => arr.reduce((a, b) => a + b, 0) / arr.length);
+                calProm = promediosPorSup.reduce((a, b) => a + b, 0) / promediosPorSup.length;
+                labelPromedio = 'Promedio Supervisores (Base 100)';
+            } else {
+                calProm = registros.length ? (registros.reduce((s, x) => s + x.puntaje, 0) / registros.length) : 0;
+                if (['Team Lead', 'Team_Lead', 'Supervisor'].includes(r)) {
+                    labelPromedio = 'Porcentaje de mis Agentes (Base 100)';
+                } else if (r === 'Agente') {
+                    labelPromedio = 'Mi Promedio (Base 100)';
+                }
+            }
+
+            const fallas = registros.filter(x => x.fallaCritica).length;
+            const tasaConf = registros.length ? (registros.filter(x => x.confirmacion === 'Confirmada').length / registros.length) * 100 : 0;
+
+            const ref = registros[0];
+            const esIndividual = (r === 'Agente' || filtroIndiv !== 'ALL');
+            document.getElementById('titulo-dashboard-dinamico').textContent =
+                r === 'Agente' ? 'Mis Evaluaciones Finalizadas (Base 100)'
+                : ['Team Lead', 'Team_Lead', 'Supervisor'].includes(r) ? 'Panel de Supervisor · Rendimiento de mis Agentes (Base 100)'
+                : r === 'Manager' ? 'Panel de Manager · Promedio de mis Supervisores (Base 100)'
+                : 'Panel de Rendimiento Operativo · Agentes (Base 100)';
+
+            document.getElementById('meta-dash-nombre').textContent = esIndividual ? (ref?.agente || miNombre) : 'Consolidado Global / Equipo';
+            document.getElementById('meta-dash-codigo').textContent = esIndividual ? (ref?.codigo || perfilActual.codigo_empleado || '-') : `${registros.length} Evaluaciones`;
+            document.getElementById('meta-dash-supervisor').textContent = esIndividual ? (ref?.supervisor || '-') : (r === 'Manager' ? `Manager: ${miNombre}` : 'Todos los Equipos');
+            document.getElementById('meta-dash-campana').textContent = esIndividual ? (ref?.campana || '-') : 'Multicampaña';
+
+            document.getElementById('kpi-label-1').textContent = 'Evaluaciones Finalizadas';
+            document.getElementById('kpi-val-1').textContent = registros.length;
+            document.getElementById('kpi-label-2').textContent = labelPromedio;
+            document.getElementById('kpi-val-2').textContent = `${calProm.toFixed(1)}%`;
+            document.getElementById('kpi-label-3').textContent = 'Fallas Críticas (Auto-Fail)';
+            document.getElementById('kpi-val-3').textContent = fallas;
+            document.getElementById('kpi-label-4').textContent = 'Tasa de Confirmación';
+            document.getElementById('kpi-val-4').textContent = `${tasaConf.toFixed(0)}%`;
+
+            document.getElementById('titulo-tabla-dashboard').textContent = 'Evaluaciones Operativas Finalizadas';
+            document.getElementById('thead-dashboard-dinamico').innerHTML = `
+                <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                    <th class="py-3 px-4">ID Eval</th>
+                    <th class="py-3 px-4">Agente</th>
+                    <th class="py-3 px-4">Supervisor</th>
+                    <th class="py-3 px-4">Queue</th>
+                    <th class="py-3 px-4">Fecha</th>
+                    <th class="py-3 px-4">Puntaje (Base 100)</th>
+                    <th class="py-3 px-4">Falla Crítica</th>
+                    <th class="py-3 px-4">Confirmación</th>
+                    <th class="py-3 px-4">Analista QA</th>
+                </tr>`;
+
+            document.getElementById('tbody-dashboard-dinamico').innerHTML = registros.length
+                ? registros.map(row => `
+                    <tr class="hover:bg-slate-50">
+                        <td class="py-2.5 px-4 font-mono font-bold text-blue-700">${row.id}</td>
+                        <td class="py-2.5 px-4 font-medium">${row.agente} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
+                        <td class="py-2.5 px-4 text-xs text-slate-600">${row.supervisor}</td>
+                        <td class="py-2.5 px-4 text-xs">${row.campana}</td>
+                        <td class="py-2.5 px-4 text-xs text-slate-500">${row.fecha}</td>
+                        <td class="py-2.5 px-4 font-bold ${row.puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${row.puntaje.toFixed(1)}%</td>
+                        <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${row.fallaCritica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${row.fallaCritica ? 'Sí' : 'No'}</span></td>
+                        <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${row.confirmacion === 'Confirmada' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${row.confirmacion}</span></td>
+                        <td class="py-2.5 px-4 text-xs text-slate-600">${row.qa}</td>
+                    </tr>`).join('')
+                : `<tr><td colspan="9" class="py-6 text-center text-slate-400 text-xs">No hay evaluaciones finalizadas registradas para este perfil.</td></tr>`;
         }
 
         function abrirModalTiempoMuerto() {
@@ -4625,8 +4746,8 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
     const ahoraIso = new Date().toISOString();
     const codRosterFinal = agRosterObj ? (agRosterObj.codigo_empleado || agRosterObj.codigo) : null;
     const nomRosterFinal = agRosterObj ? (agRosterObj.nombre_completo || agRosterObj.nombre) : null;
-    const rosterMetaStr = agRosterObj
-        ? `ROSTER:${codRosterFinal} | ${nomRosterFinal} | Sup: ${agRosterObj.supervisor || 'N/A'} | Site: ${agRosterObj.site || 'N/A'}`
+        const rosterMetaStr = agRosterObj
+        ? `ROSTER:${codRosterFinal} | ${nomRosterFinal} | Sup: ${agRosterObj.supervisor || 'N/A'} | Mgr: ${agRosterObj.manager || 'N/A'} | Site: ${agRosterObj.site || 'N/A'}`
         : null;
 
     const registroEval = {
@@ -4715,19 +4836,58 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             }).catch(() => {});
         }
 
-        function obtenerDatosAgenteDeEvaluacion(ev) {
+                function obtenerDatosAgenteDeEvaluacion(ev) {
+            let codigo = '';
+            let nombre = ev.agente?.nombre_completo || 'Sin asignar';
+            let site = ev.agente?.site || '';
+            let supervisor = '';
+            let manager = '';
+
             if (ev.evidencia_url_o_texto && ev.evidencia_url_o_texto.startsWith('ROSTER:')) {
                 const partes = ev.evidencia_url_o_texto.split('|').map(s => s.trim());
-                return {
-                    nombre: partes[1] || 'Agente Roster',
-                    site: (partes[3] || '').replace('Site:', '').trim(),
-                    supervisor: (partes[2] || '').replace('Sup:', '').trim()
-                };
+                codigo = (partes[0] || '').replace(/^ROSTER:/i, '').trim();
+                nombre = partes[1] || 'Agente Roster';
+
+                partes.slice(2).forEach(p => {
+                    if (/^Sup:/i.test(p)) supervisor = p.replace(/^Sup:/i, '').trim();
+                    else if (/^Mgr:/i.test(p)) manager = p.replace(/^Mgr:/i, '').trim();
+                    else if (/^Site:/i.test(p)) site = p.replace(/^Site:/i, '').trim();
+                });
             }
+
+            if (ev.agente && (!codigo || !site)) {
+                if (!codigo) codigo = ev.agente.codigo_empleado || '';
+                if (!site) site = ev.agente.site || '';
+            }
+
+            // Respaldo: si la evaluación fue creada antes del cambio y no tiene "Mgr:" guardado,
+            // buscar al usuario por código o nombre en usuariosCache para obtener su Supervisor y Manager reales.
+            if (typeof usuariosCache !== 'undefined' && Array.isArray(usuariosCache) && usuariosCache.length > 0) {
+                const usrMatch = usuariosCache.find(u =>
+                    (codigo && u.codigo_empleado === codigo) ||
+                    (ev.agente_id && u.id === ev.agente_id) ||
+                    (nombre && nombre !== 'Sin asignar' && u.nombre_completo && u.nombre_completo.trim().toLowerCase() === nombre.trim().toLowerCase())
+                );
+                if (usrMatch) {
+                    if (!supervisor || supervisor === 'N/A' || supervisor === 'Sin asignar') {
+                        const supObj = usuariosCache.find(s => s.id === usrMatch.supervisor_id);
+                        if (supObj) supervisor = supObj.nombre_completo;
+                    }
+                    if (!manager || manager === 'N/A' || manager === 'Sin asignar') {
+                        const mgrObj = usuariosCache.find(m => m.id === usrMatch.manager_id);
+                        if (mgrObj) manager = mgrObj.nombre_completo;
+                    }
+                    if (!codigo && usrMatch.codigo_empleado) codigo = usrMatch.codigo_empleado;
+                    if (!site && usrMatch.site) site = usrMatch.site;
+                }
+            }
+
             return {
-                nombre: ev.agente?.nombre_completo || 'Sin asignar',
-                site: ev.agente?.site || '',
-                supervisor: ''
+                codigo: codigo,
+                nombre: nombre,
+                site: site,
+                supervisor: (supervisor && supervisor !== 'N/A') ? supervisor : '',
+                manager: (manager && manager !== 'N/A') ? manager : ''
             };
         }
 
