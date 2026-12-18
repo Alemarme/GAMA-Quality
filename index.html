@@ -4750,7 +4750,8 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
         ? `ROSTER:${codRosterFinal} | ${nomRosterFinal} | Sup: ${agRosterObj.supervisor || 'N/A'} | Mgr: ${agRosterObj.manager || 'N/A'} | Site: ${agRosterObj.site || 'N/A'}`
         : null;
 
-    const registroEval = {
+        const registroEval = {
+        agente_id: (agRosterObj && agRosterObj.id && uuidRegex.test(agRosterObj.id)) ? agRosterObj.id : null,
         skill_id: skillId,
         formulario_id: formId,
         es_calibracion: document.getElementById('eval-es-calibracion').checked,
