@@ -4359,6 +4359,10 @@ renderizarListaMisCalibraciones = function () {
                 document.getElementById('eval-fecha-interaccion').value = dt.toISOString().slice(0, 16);
             }
             document.getElementById('eval-causa-raiz').value = evalObj.hallazgo_causa_raiz || '';
+            const boxHallazgoCausaRaiz = document.getElementById('eval-causa-raiz')?.closest('div');
+            if (boxHallazgoCausaRaiz) {
+                boxHallazgoCausaRaiz.classList.toggle('hidden', perfilActual?.rol === 'Agente');
+            }
             document.getElementById('eval-feedback').value = evalObj.feedback_texto || '';
 
             renderizarRubrica(evalObj.selecciones_criterios || []);
@@ -4726,7 +4730,7 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
                     <p class="text-xs font-bold text-blue-800 uppercase mb-1">Resumen Ejecutivo / Feedback</p>
                     <p class="text-slate-800 whitespace-pre-line text-xs">${ev.feedback_texto || 'Sin comentarios.'}</p>
                 </div>
-                ${ev.hallazgo_causa_raiz ? `<p class="text-xs"><strong>Causa Raíz:</strong> ${ev.hallazgo_causa_raiz}</p>` : ''}
+                ${(ev.hallazgo_causa_raiz && perfilActual?.rol !== 'Agente') ? `<p class="text-xs"><strong>Causa Raíz:</strong> ${ev.hallazgo_causa_raiz}</p>` : ''}
                 <div class="space-y-2"><p class="font-bold text-xs uppercase text-slate-600">Desglose de Criterios:</p>${itemsHtml}</div>
             `;
         }
@@ -5511,6 +5515,54 @@ async function eliminarUsuarioSeleccionado() {
             await sb.auth.signOut();
             mostrarVista('landing-view');
         }
+        // =========================================================================
+        // CAPTURA Y ALMACENAMIENTO AUTOMÁTICO DE ERRORES EN EJECUCIÓN
+        // =========================================================================
+        async function registrarErrorEjecucion(descripcionTecnica, ubicacion = '') {
+            try {
+                const fechaError = new Date().toISOString();
+                const usuarioId = perfilActual?.id || null;
+                const usuarioNombre = perfilActual?.nombre_completo || 'Usuario no autenticado';
+                const usuarioRol = perfilActual?.rol || 'Sin rol';
+                const moduloActual = (typeof NOMBRES_PANTALLAS !== 'undefined' && NOMBRES_PANTALLAS[tabActualId])
+                    ? NOMBRES_PANTALLAS[tabActualId]
+                    : (tabActualId || 'General');
+
+                const registroError = {
+                    fecha_error: fechaError,
+                    usuario_id: usuarioId,
+                    usuario_nombre: usuarioNombre,
+                    usuario_rol: usuarioRol,
+                    modulo: moduloActual,
+                    descripcion_tecnica: String(descripcionTecnica || 'Error desconocido'),
+                    ubicacion: String(ubicacion || 'N/A')
+                };
+
+                // 1. Respaldo automático local en navegador
+                const historialLocal = JSON.parse(localStorage.getItem('gama_logs_errores_local') || '[]');
+                historialLocal.unshift(registroError);
+                localStorage.setItem('gama_logs_errores_local', JSON.stringify(historialLocal.slice(0, 100)));
+
+                // 2. Guardado automático en Supabase (silencioso para no generar bucles)
+                if (typeof sb !== 'undefined' && sb) {
+                    await sb.from('logs_errores_sistema').insert([registroError]);
+                }
+            } catch (_) {
+                // Evita bucles infinitos si falla el propio logger
+            }
+        }
+
+        window.addEventListener('error', (event) => {
+            const detalle = event.error?.stack || event.message || 'Error de ejecución JavaScript';
+            const ubicacion = `${event.filename || 'index.html'}:${event.lineno || 0}:${event.colno || 0}`;
+            registrarErrorEjecucion(detalle, ubicacion);
+        });
+
+        window.addEventListener('unhandledrejection', (event) => {
+            const reason = event.reason;
+            const detalle = reason?.stack || reason?.message || String(reason || 'Promesa rechazada sin capturar');
+            registrarErrorEjecucion(detalle, 'Promise / Async');
+        });
 
         // // // =========================================================================
         // SISTEMA DE AUTOGUARDADO CADA 5 MINUTOS (MEJORADO Y CON RECUPERACIÓN)
