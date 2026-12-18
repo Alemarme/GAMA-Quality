@@ -8,6 +8,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans antialiased">
 
@@ -954,11 +955,17 @@
                     </div>
 
                     <div class="lg:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-                        <div class="flex justify-between items-center mb-4">
+                                                <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                             <h3 class="font-bold text-lg">Directorio y Control de Usuarios (19 Perfiles)</h3>
-                            <button type="button" onclick="abrirModalUsuario()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 shadow-sm">
-                                <i data-lucide="user-plus" class="w-4 h-4"></i> Nuevo Usuario
-                            </button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input type="file" id="input-importar-usuarios-excel" accept=".xlsx,.xls,.csv" class="hidden" onchange="importarUsuariosDesdeArchivo(event)">
+                                <button type="button" id="btn-importar-usuarios-excel" onclick="document.getElementById('input-importar-usuarios-excel').click()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+                                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Cargar Excel / CSV
+                                </button>
+                                <button type="button" onclick="abrirModalUsuario()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+                                    <i data-lucide="user-plus" class="w-4 h-4"></i> Nuevo Usuario
+                                </button>
+                            </div>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="w-full text-left border-collapse text-sm">
@@ -1747,8 +1754,11 @@ function obtenerInvitacionesCalibracionParaUsuarioActual() {
             return ROLES_GESTION_CALIBRACION.includes(perfilActual.rol);
         }
 
-        function puedeModificarEvaluacionSeleccionada(ev) {
+                function puedeModificarEvaluacionSeleccionada(ev) {
             if (!perfilActual || !ev) return false;
+            if (perfilActual.rol === 'QA Nivel 12' && ev.canal === 'Auditorias' && ev.qa_id === perfilActual.id) {
+                return true;
+            }
             if (Boolean(ev.es_calibracion)) {
                 if (puedeGestionarYModificarCalibracion()) return true;
                 const matchRef = (ev.hallazgo_causa_raiz || '').match(/Ref Eval #(\d+)/);
@@ -4075,106 +4085,129 @@ renderizarListaMisCalibraciones = function () {
             if (window.lucide) lucide.createIcons();
         }
 
-        let rosterAuditoriaQACache = [];
+                let rosterAuditoriaQACache = [];
+        let rosterAgentesUsuariosCache = [];
 
-     async function poblarSelectorAgentesRoster() {
-         const selAgente = document.getElementById('eval-agente');
-         const labelEvaluado = document.getElementById('label-select-evaluado');
-         if (!selAgente) return;
+        async function poblarSelectorAgentesRoster() {
+            const selAgente = document.getElementById('eval-agente');
+            const labelEvaluado = document.getElementById('label-select-evaluado');
+            if (!selAgente) return;
 
-         const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
-         const esQueueAuditorias = (canalActual === 'Auditorias');
+            const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
+            const esQueueAuditorias = (canalActual === 'Auditorias');
 
-         if (esQueueAuditorias) {
-             if (labelEvaluado) labelEvaluado.textContent = 'Analista QA a Auditar (Roster QA Only) *';
-             selAgente.innerHTML = `<option value="">Cargando roster QA Only...</option>`;
+            if (esQueueAuditorias) {
+                if (labelEvaluado) labelEvaluado.textContent = 'Analista QA a Auditar (Directorio QA) *';
+                selAgente.innerHTML = `<option value="">Selecciona un Analista QA del Directorio...</option>`;
 
-             const { data: rosterQA, error } = await sb
-                 .from('roster')
-                 .select('*')
-                 .eq('tipo_roster', 'QA Only')
-                 .order('nombre', { ascending: true });
+                const qasUsuarios = usuariosCache.filter(u =>
+                    u.activo && (
+                        (u.rol && u.rol.toUpperCase().startsWith('QA')) ||
+                        u.rol === 'Supervisor QA'
+                    )
+                );
 
-             if (!error && rosterQA && rosterQA.length > 0) {
-                 rosterAuditoriaQACache = rosterQA;
-                 selAgente.innerHTML = `<option value="">Selecciona un Analista QA (QA Only)...</option>`;
-                 rosterQA.forEach(qa => {
-                     const cod = qa.codigo_empleado || qa.codigo || qa.id;
-                     const nombre = qa.nombre_completo || qa.nombre;
-                     const site = qa.site || 'N/A';
-                     const skill = qa.skill || 'QA';
-                     selAgente.innerHTML += `<option value="${cod}">${nombre} (${cod} · ${skill} · ${site})</option>`;
-                 });
-                 return;
-             }
+                rosterAuditoriaQACache = qasUsuarios.map(u => {
+                    const supObj = usuariosCache.find(s => s.id === u.supervisor_id);
+                    const mgrObj = usuariosCache.find(m => m.id === u.manager_id);
+                    return {
+                        id: u.id,
+                        codigo: u.codigo_empleado,
+                        codigo_empleado: u.codigo_empleado,
+                        nombre: u.nombre_completo,
+                        nombre_completo: u.nombre_completo,
+                        rol: u.rol,
+                        skill: 'QA',
+                        site: u.site || 'General',
+                        supervisor: supObj ? supObj.nombre_completo : 'Sin asignar',
+                        manager: mgrObj ? mgrObj.nombre_completo : 'Sin asignar',
+                        client: 'GAMA Quality',
+                        campana: 'Auditoría QA'
+                    };
+                });
 
-             const qasUsuarios = usuariosCache.filter(u =>
-                 u.activo && (u.rol?.startsWith('QA') || u.rol === 'Supervisor QA')
-             );
-             rosterAuditoriaQACache = qasUsuarios.map(u => {
-                 const supObj = usuariosCache.find(s => s.id === u.supervisor_id);
-                 const mgrObj = usuariosCache.find(m => m.id === u.manager_id);
-                 return {
-                     codigo: u.codigo_empleado,
-                     nombre: u.nombre_completo,
-                     rol: u.rol,
-                     skill: 'QA Only',
-                     site: u.site || 'General',
-                     supervisor: supObj ? supObj.nombre_completo : 'Supervisor QA',
-                     manager: mgrObj ? mgrObj.nombre_completo : 'Manager QA',
-                     client: 'GAMA Quality',
-                     campana: 'Auditoría QA'
-                 };
-             });
+                if (rosterAuditoriaQACache.length === 0) {
+                    selAgente.innerHTML = `<option value="">No hay usuarios activos con rol QA en el Directorio</option>`;
+                    return;
+                }
 
-             selAgente.innerHTML = `<option value="">Selecciona un Analista QA (QA Only)...</option>`;
-             rosterAuditoriaQACache.forEach(qa => {
-                 selAgente.innerHTML += `<option value="${qa.codigo}">${qa.nombre} (${qa.codigo} · ${qa.rol} · ${qa.site})</option>`;
-             });
-         } else {
-             if (labelEvaluado) labelEvaluado.textContent = 'Agente a Evaluar (Roster) *';
-             selAgente.innerHTML = `<option value="">Selecciona un agente del Roster...</option>`;
-             ROSTER_DATA_PRUEBA.forEach(ag => {
-                 selAgente.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo} · ${ag.skill} · ${ag.campana})</option>`;
-             });
-         }
-     }
+                rosterAuditoriaQACache.forEach(qa => {
+                    selAgente.innerHTML += `<option value="${qa.codigo}">${qa.nombre} (${qa.codigo} · ${qa.rol} · ${qa.site})</option>`;
+                });
+            } else {
+                if (labelEvaluado) labelEvaluado.textContent = 'Agente a Evaluar (Roster) *';
+                selAgente.innerHTML = `<option value="">Selecciona un Agente del Directorio...</option>`;
 
-     function actualizarDatosAgenteRoster() {
-         const cod = document.getElementById('eval-agente').value;
-         const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
-         const esQueueAuditorias = (canalActual === 'Auditorias');
+                const agentesUsuarios = usuariosCache.filter(u =>
+                    u.activo && u.rol === 'Agente'
+                );
 
-         const fuenteRoster = esQueueAuditorias ? rosterAuditoriaQACache : ROSTER_DATA_PRUEBA;
-         const registro = fuenteRoster.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === cod);
+                rosterAgentesUsuariosCache = agentesUsuarios.map(u => {
+                    const supObj = usuariosCache.find(s => s.id === u.supervisor_id);
+                    const mgrObj = usuariosCache.find(m => m.id === u.manager_id);
+                    return {
+                        id: u.id,
+                        codigo: u.codigo_empleado,
+                        codigo_empleado: u.codigo_empleado,
+                        nombre: u.nombre_completo,
+                        nombre_completo: u.nombre_completo,
+                        rol: u.rol,
+                        skill: 'Operaciones',
+                        site: u.site || 'General',
+                        supervisor: supObj ? supObj.nombre_completo : 'Sin asignar',
+                        manager: mgrObj ? mgrObj.nombre_completo : 'Sin asignar',
+                        client: 'GAMA Quality',
+                        campana: ''
+                    };
+                });
 
-         if (!registro) {
-             document.getElementById('eval-agente-info').value = '';
-             document.getElementById('eval-lideres-info').value = '';
-             return;
-         }
+                if (rosterAgentesUsuariosCache.length === 0) {
+                    selAgente.innerHTML = `<option value="">No hay usuarios activos con rol Agente en el Directorio</option>`;
+                    return;
+                }
 
-         const codigoFinal = registro.codigo_empleado || registro.codigo || cod;
-         const skillFinal = registro.skill || 'QA Only';
-         const rolFinal = registro.rol || 'Analista QA';
-         const siteFinal = registro.site || 'N/A';
-         const supFinal = registro.supervisor || 'N/A';
-         const mgrFinal = registro.manager || 'N/A';
-         const clientFinal = registro.client || registro.cliente || 'GAMA Quality';
+                rosterAgentesUsuariosCache.forEach(ag => {
+                    selAgente.innerHTML += `<option value="${ag.codigo}">${ag.nombre} (${ag.codigo} · ${ag.site})</option>`;
+                });
+            }
+        }
 
-         document.getElementById('eval-agente-info').value = `${codigoFinal} | ${skillFinal} (${rolFinal}) | Site: ${siteFinal}`;
-         document.getElementById('eval-lideres-info').value = `Sup: ${supFinal} | Mgr: ${mgrFinal} | Client: ${clientFinal}`;
+        function actualizarDatosAgenteRoster() {
+            const cod = document.getElementById('eval-agente').value;
+            const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
+            const esQueueAuditorias = (canalActual === 'Auditorias');
 
-         const selSkill = document.getElementById('eval-skill');
-         if (registro.campana) {
-             for (let i = 0; i < selSkill.options.length; i++) {
-                 if (selSkill.options[i].text.toLowerCase().includes(registro.campana.toLowerCase())) {
-                     selSkill.selectedIndex = i;
-                     break;
-                 }
-             }
-         }
-     }
+            const fuenteRoster = esQueueAuditorias ? rosterAuditoriaQACache : rosterAgentesUsuariosCache;
+            const registro = fuenteRoster.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === cod);
+
+            if (!registro) {
+                document.getElementById('eval-agente-info').value = '';
+                document.getElementById('eval-lideres-info').value = '';
+                return;
+            }
+
+            const codigoFinal = registro.codigo_empleado || registro.codigo || cod;
+            const skillFinal = registro.skill || (esQueueAuditorias ? 'QA' : 'Operaciones');
+            const rolFinal = registro.rol || (esQueueAuditorias ? 'QA' : 'Agente');
+            const siteFinal = registro.site || 'General';
+            const supFinal = registro.supervisor || 'Sin asignar';
+            const mgrFinal = registro.manager || 'Sin asignar';
+            const clientFinal = registro.client || registro.cliente || 'GAMA Quality';
+
+            document.getElementById('eval-agente-info').value = `${codigoFinal} | ${skillFinal} (${rolFinal}) | Site: ${siteFinal}`;
+            document.getElementById('eval-lideres-info').value = `Sup: ${supFinal} | Mgr: ${mgrFinal} | Client: ${clientFinal}`;
+
+            const selSkill = document.getElementById('eval-skill');
+            if (registro.campana && selSkill) {
+                for (let i = 0; i < selSkill.options.length; i++) {
+                    if (selSkill.options[i].text.toLowerCase().includes(registro.campana.toLowerCase())) {
+                        selSkill.selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+
 
         let esEdicionCalibracionActiva = false;
 
@@ -4517,7 +4550,7 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
 
     const rosterCod = document.getElementById('eval-agente').value || null;
     const canalActual = document.getElementById('eval-canal-oculto')?.value || '';
-    const fuenteRoster = (canalActual === 'Auditorias') ? rosterAuditoriaQACache : ROSTER_DATA_PRUEBA;
+        const fuenteRoster = (canalActual === 'Auditorias') ? rosterAuditoriaQACache : rosterAgentesUsuariosCache;
     const agRosterObj = fuenteRoster.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === rosterCod);
 
     const rawSkillId = document.getElementById('eval-skill').value || null;
@@ -5495,6 +5528,132 @@ async function eliminarUsuarioSeleccionado() {
             await sb.from('skills_campanas').update({ activa: estado }).eq('id', id);
             await cargarCatalogos();
         }
+        async function importarUsuariosDesdeArchivo(event) {
+            const archivo = event.target.files[0];
+            if (!archivo) return;
+
+            if (typeof XLSX === 'undefined') {
+                alert('La librería de lectura de Excel no se cargó. Verifica tu conexión a internet.');
+                event.target.value = '';
+                return;
+            }
+
+            const btn = document.getElementById('btn-importar-usuarios-excel');
+            const htmlOriginal = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Importando...';
+            }
+
+            try {
+                const buffer = await archivo.arrayBuffer();
+                const workbook = XLSX.read(buffer, { type: 'array' });
+                const primeraHoja = workbook.SheetNames[0];
+                const filas = XLSX.utils.sheet_to_json(workbook.Sheets[primeraHoja], { defval: '' });
+
+                if (!filas || filas.length === 0) {
+                    alert('El archivo seleccionado está vacío o no tiene filas válidas.');
+                    return;
+                }
+
+                let creados = 0;
+                let errores = [];
+                const urlWebActual = window.location.origin;
+
+                for (let i = 0; i < filas.length; i++) {
+                    const row = filas[i];
+                    const nombre = String(row.nombre_completo || row.Nombre || row.nombre || '').trim();
+                    const codigo = String(row.codigo_empleado || row.Codigo || row.codigo || '').trim();
+                    const correo = String(row.correo || row.Correo || row.email || row.Email || '').trim().toLowerCase();
+                    const password = String(row.password || row.Password || row.contrasena || row.clave || 'Gama2026!').trim();
+                    const rol = String(row.rol || row.Rol || 'Agente').trim();
+                    const site = String(row.site || row.Site || '').trim() || null;
+
+                    if (!nombre || !codigo || !correo) {
+                        errores.push(`Fila ${i + 2}: faltan nombre_completo, codigo_empleado o correo.`);
+                        continue;
+                    }
+
+                    const queuesDefault = QUEUES_EVALUACION.map(q => q.canal);
+                    const datosPerfil = {
+                        nombre_completo: nombre,
+                        codigo_empleado: codigo,
+                        rol: rol,
+                        site: site,
+                        supervisor_id: null,
+                        manager_id: null,
+                        activo: true,
+                        requiere_cambio_password: true,
+                        queues_autorizadas: queuesDefault
+                    };
+
+                    const { data: idExistente, error: rpcErr } = await sb.rpc('reactivar_auth_existente', {
+                        p_correo: correo,
+                        p_password: password,
+                        p_nombre_completo: nombre,
+                        p_codigo_empleado: codigo,
+                        p_rol: rol
+                    });
+
+                    if (rpcErr) {
+                        errores.push(`Fila ${i + 2} (${correo}): ${rpcErr.message}`);
+                        continue;
+                    }
+
+                    if (idExistente) {
+                        const { error: dbErr } = await sb.from('usuarios').insert([{ id: idExistente, correo: correo, ...datosPerfil }]);
+                        if (dbErr) {
+                            errores.push(`Fila ${i + 2} (${correo}): ${dbErr.message}`);
+                        } else {
+                            creados++;
+                        }
+                    } else {
+                        const { data: authData, error: authErr } = await sbRegistro.auth.signUp({
+                            email: correo,
+                            password: password,
+                            options: {
+                                emailRedirectTo: `${urlWebActual}/`,
+                                data: {
+                                    nombre_completo: nombre,
+                                    codigo_empleado: codigo,
+                                    rol: rol,
+                                    portal_url: urlWebActual
+                                }
+                            }
+                        });
+
+                        if (authErr || !authData.user) {
+                            errores.push(`Fila ${i + 2} (${correo}): ${authErr?.message || 'Error creando Auth'}`);
+                            continue;
+                        }
+
+                        const { error: dbErr } = await sb.from('usuarios').insert([{ id: authData.user.id, correo: correo, ...datosPerfil }]);
+                        if (dbErr) {
+                            errores.push(`Fila ${i + 2} (${correo}): ${dbErr.message}`);
+                        } else {
+                            creados++;
+                        }
+                    }
+                }
+
+                await cargarCatalogos();
+
+                let resumen = `Importación finalizada.\nUsuarios creados correctamente: ${creados}`;
+                if (errores.length > 0) {
+                    resumen += `\n\nErrores (${errores.length}):\n` + errores.slice(0, 10).join('\n');
+                }
+                alert(resumen);
+            } catch (err) {
+                alert('Error al leer el archivo Excel/CSV: ' + err.message);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = htmlOriginal;
+                }
+                event.target.value = '';
+                if (window.lucide) lucide.createIcons();
+            }
+        }
 
         async function cerrarSesion() {
             if (perfilActual) {
@@ -5651,7 +5810,9 @@ registrarEventoEnSesionAuditoria('modificacion');
 
         function recolectarDatosActualesFormulario() {
             const rosterCod = document.getElementById('eval-agente')?.value || null;
-            const agRosterObj = ROSTER_DATA_PRUEBA.find(x => x.codigo === rosterCod);
+                        const canalActualAuto = document.getElementById('eval-canal-oculto')?.value || '';
+            const fuenteRosterAuto = (canalActualAuto === 'Auditorias') ? rosterAuditoriaQACache : rosterAgentesUsuariosCache;
+            const agRosterObj = fuenteRosterAuto.find(x => (x.codigo_empleado || x.codigo || String(x.id)) === rosterCod);
 
             const rawSkillId = document.getElementById('eval-skill')?.value || null;
             const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
