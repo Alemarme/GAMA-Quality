@@ -3499,17 +3499,17 @@ renderizarListaMisCalibraciones = function () {
             await iniciarAppOperativa(esNuevoLogin);
         }
 
-        async function iniciarAppOperativa(esNuevoLogin = false) {
+                async function iniciarAppOperativa(esNuevoLogin = false) {
             mostrarVista('app-view');
             document.getElementById('user-name-display').textContent = perfilActual.nombre_completo;
             document.getElementById('user-site-display').textContent = `Site: ${perfilActual.site || 'General'} · ID: ${perfilActual.codigo_empleado}`;
             document.getElementById('user-role-badge').textContent = perfilActual.rol;
 
-            configurarDashboardSegunPermisos();
             renderizarHubCategorias();
             configurarNavegacionPorRol(esNuevoLogin);
             await cargarCatalogos();
             await cargarEvaluaciones();
+            configurarDashboardSegunPermisos();
             await refrescarTablasTiempos();
         }
 
@@ -5322,13 +5322,17 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             await refrescarTablasTiempos();
         }
 
-        async function cargarEvaluaciones() {
+                async function cargarEvaluaciones() {
             const { data: evals, error } = await sb.from('evaluaciones')
                 .select('*, agente:usuarios!evaluaciones_agente_id_fkey(nombre_completo, site, codigo_empleado, supervisor_id), qa:usuarios!evaluaciones_qa_id_fkey(nombre_completo)')
                 .order('numero_evaluacion', { ascending: false });
 
-            if (error) return;
-            evaluacionesCache = evals || [];
+            if (error) {
+                console.error('Error cargando evaluaciones desde Supabase:', error.message);
+                return;
+            }
+
+            evaluacionesCache = Array.isArray(evals) ? evals : [];
             actualizarPanelConteoNuevaEvaluacion();
             renderizarListaMisCalibraciones();
             renderizarTablaGlobal();
