@@ -3535,7 +3535,7 @@ renderizarListaMisCalibraciones = function () {
             const r = perfilActual.rol;
 
             const puedeCrearEval = esRolAdminOManager() || esRolQA() || esRolSupervisorQA();
-            const puedeAdmin = ['Admin', 'Administrador'].includes(r);
+            const puedeAdmin = ['Admin', 'Administrador', 'Manager'].includes(r);
 
             const botones = [
                 { id: 'tab-mis-metricas', label: 'Mis Métricas y Evaluaciones', visible: true },
@@ -3732,7 +3732,7 @@ renderizarListaMisCalibraciones = function () {
                 document.getElementById('kpi-val-4').textContent = `${tasaConf.toFixed(0)}%`;
 
                 document.getElementById('titulo-tabla-dashboard').textContent = 'Mis Auditorías Finalizadas';
-                document.getElementById('thead-dashboard-dinamico').innerHTML = `
+                                document.getElementById('thead-dashboard-dinamico').innerHTML = `
                     <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
                         <th class="py-3 px-4">ID Eval</th>
                         <th class="py-3 px-4">QA Auditado</th>
@@ -3740,7 +3740,6 @@ renderizarListaMisCalibraciones = function () {
                         <th class="py-3 px-4">Fecha</th>
                         <th class="py-3 px-4">Puntaje (Base 100)</th>
                         <th class="py-3 px-4">Falla Crítica</th>
-                        <th class="py-3 px-4">Auditor</th>
                     </tr>`;
 
                 document.getElementById('tbody-dashboard-dinamico').innerHTML = misAuditorias.length
@@ -3748,18 +3747,20 @@ renderizarListaMisCalibraciones = function () {
                         const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
                         const puntaje = Number(ev.calificacion_final || 0);
                         const fechaTxt = new Date(ev.fecha_guardado_final || ev.fecha_creacion_inicio || ev.fecha_evaluacion).toLocaleDateString('es-HN');
+                        const evJson = JSON.stringify(ev).replace(/'/g, "&#39;");
                         return `
                             <tr class="hover:bg-slate-50">
-                                <td class="py-2.5 px-4 font-mono font-bold text-blue-700">#${ev.numero_evaluacion}</td>
+                                <td class="py-2.5 px-4 font-mono font-bold text-blue-700">
+                                    <button type="button" onclick='abrirPopUpSoloLectura(${evJson}, true)' class="hover:underline">#${ev.numero_evaluacion}</button>
+                                </td>
                                 <td class="py-2.5 px-4 font-medium">${agInfo.nombre}</td>
                                 <td class="py-2.5 px-4 text-xs">${ev.canal || 'Auditorias'}</td>
                                 <td class="py-2.5 px-4 text-xs text-slate-500">${fechaTxt}</td>
                                 <td class="py-2.5 px-4 font-bold ${puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${puntaje.toFixed(1)}%</td>
                                 <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${ev.falla_critica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${ev.falla_critica ? 'Sí' : 'No'}</span></td>
-                                <td class="py-2.5 px-4 text-xs text-slate-600">${ev.qa?.nombre_completo || 'N/A'}</td>
                             </tr>`;
                     }).join('')
-                    : `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay auditorías finalizadas registradas a tu nombre.</td></tr>`;
+                    : `<tr><td colspan="6" class="py-6 text-center text-slate-400 text-xs">No hay auditorías finalizadas registradas a tu nombre.</td></tr>`;
                 return;
             }
 
@@ -3822,7 +3823,7 @@ renderizarListaMisCalibraciones = function () {
                 document.getElementById('kpi-val-4').textContent = qasUnicos;
 
                 document.getElementById('titulo-tabla-dashboard').textContent = 'Detalle de Auditorías Finalizadas de su Equipo QA';
-                document.getElementById('thead-dashboard-dinamico').innerHTML = `
+                                document.getElementById('thead-dashboard-dinamico').innerHTML = `
                     <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
                         <th class="py-3 px-4">ID Eval</th>
                         <th class="py-3 px-4">Analista QA</th>
@@ -3830,21 +3831,24 @@ renderizarListaMisCalibraciones = function () {
                         <th class="py-3 px-4">Fecha</th>
                         <th class="py-3 px-4">Puntaje (Base 100)</th>
                         <th class="py-3 px-4">Falla Crítica</th>
-                        <th class="py-3 px-4">Auditor</th>
                     </tr>`;
 
                 document.getElementById('tbody-dashboard-dinamico').innerHTML = filtrados.length
-                    ? filtrados.map(row => `
+                    ? filtrados.map(row => {
+                        const evJson = JSON.stringify(row.ev).replace(/'/g, "&#39;");
+                        return `
                         <tr class="hover:bg-slate-50">
-                            <td class="py-2.5 px-4 font-mono font-bold text-blue-700">${row.id}</td>
+                            <td class="py-2.5 px-4 font-mono font-bold text-blue-700">
+                                <button type="button" onclick='abrirPopUpSoloLectura(${evJson}, true)' class="hover:underline">${row.id}</button>
+                            </td>
                             <td class="py-2.5 px-4 font-medium">${row.qaNombre} <span class="text-xs text-slate-400">(${row.qaCodigo})</span></td>
                             <td class="py-2.5 px-4 text-xs text-slate-600">${row.supervisor}</td>
                             <td class="py-2.5 px-4 text-xs text-slate-500">${row.fecha}</td>
                             <td class="py-2.5 px-4 font-bold ${row.puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${row.puntaje.toFixed(1)}%</td>
                             <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${row.fallaCritica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${row.fallaCritica ? 'Sí' : 'No'}</span></td>
-                            <td class="py-2.5 px-4 text-xs text-slate-600">${row.auditor}</td>
-                        </tr>`).join('')
-                    : `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-xs">No hay auditorías finalizadas para los QA asignados a tu supervisión.</td></tr>`;
+                        </tr>`;
+                    }).join('')
+                    : `<tr><td colspan="6" class="py-6 text-center text-slate-400 text-xs">No hay auditorías finalizadas para los QA asignados a tu supervisión.</td></tr>`;
                 return;
             }
 
@@ -3937,7 +3941,7 @@ renderizarListaMisCalibraciones = function () {
             document.getElementById('kpi-val-4').textContent = `${tasaConf.toFixed(0)}%`;
 
             document.getElementById('titulo-tabla-dashboard').textContent = 'Evaluaciones Operativas Finalizadas';
-            document.getElementById('thead-dashboard-dinamico').innerHTML = `
+                       document.getElementById('thead-dashboard-dinamico').innerHTML = `
                 <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
                     <th class="py-3 px-4">ID Eval</th>
                     <th class="py-3 px-4">Agente</th>
@@ -3947,13 +3951,16 @@ renderizarListaMisCalibraciones = function () {
                     <th class="py-3 px-4">Puntaje (Base 100)</th>
                     <th class="py-3 px-4">Falla Crítica</th>
                     <th class="py-3 px-4">Confirmación</th>
-                    <th class="py-3 px-4">Analista QA</th>
                 </tr>`;
 
             document.getElementById('tbody-dashboard-dinamico').innerHTML = registros.length
-                ? registros.map(row => `
+                ? registros.map(row => {
+                    const evJson = JSON.stringify(row.rawEval).replace(/'/g, "&#39;");
+                    return `
                     <tr class="hover:bg-slate-50">
-                        <td class="py-2.5 px-4 font-mono font-bold text-blue-700">${row.id}</td>
+                        <td class="py-2.5 px-4 font-mono font-bold text-blue-700">
+                            <button type="button" onclick='abrirPopUpSoloLectura(${evJson}, true)' class="hover:underline">${row.id}</button>
+                        </td>
                         <td class="py-2.5 px-4 font-medium">${row.agente} <span class="text-xs text-slate-400">(${row.codigo})</span></td>
                         <td class="py-2.5 px-4 text-xs text-slate-600">${row.supervisor}</td>
                         <td class="py-2.5 px-4 text-xs">${row.campana}</td>
@@ -3961,9 +3968,9 @@ renderizarListaMisCalibraciones = function () {
                         <td class="py-2.5 px-4 font-bold ${row.puntaje >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${row.puntaje.toFixed(1)}%</td>
                         <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded font-bold ${row.fallaCritica ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}">${row.fallaCritica ? 'Sí' : 'No'}</span></td>
                         <td class="py-2.5 px-4"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${row.confirmacion === 'Confirmada' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${row.confirmacion}</span></td>
-                        <td class="py-2.5 px-4 text-xs text-slate-600">${row.qa}</td>
-                    </tr>`).join('')
-                : `<tr><td colspan="9" class="py-6 text-center text-slate-400 text-xs">No hay evaluaciones finalizadas registradas para este perfil.</td></tr>`;
+                    </tr>`;
+                }).join('')
+                : `<tr><td colspan="8" class="py-6 text-center text-slate-400 text-xs">No hay evaluaciones finalizadas registradas para este perfil.</td></tr>`;
         }
 
         function abrirModalTiempoMuerto() {
@@ -4425,7 +4432,7 @@ renderizarListaMisCalibraciones = function () {
                 qa_id: user.id,
                 canal: canal,
                 subtipo_evaluacion: subtipo,
-                es_calibracion: (canal === 'Auditorias'),
+                es_calibracion: false,
                 estado: 'iniciada',
                 formulario_id: defaultFormId,
                 fecha_creacion_inicio: ahoraIso,
@@ -4491,7 +4498,7 @@ renderizarListaMisCalibraciones = function () {
                 badgeEstado.className = 'bg-rose-100 text-rose-800 text-xs font-bold px-3 py-1 rounded-full';
             }
 
-            const mostrarCalib = (evalObj.es_calibracion || evalObj.canal === 'Auditorias' || puedeGestionarYModificarCalibracion());
+            const mostrarCalib = (evalObj.es_calibracion || puedeGestionarYModificarCalibracion());
             document.getElementById('box-calibracion').classList.toggle('hidden', !mostrarCalib);
             const chkCalib = document.getElementById('eval-es-calibracion');
             chkCalib.checked = Boolean(evalObj.es_calibracion);
@@ -4892,7 +4899,7 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             };
         }
 
-        function construirHtmlFichaEvaluacion(ev) {
+                function construirHtmlFichaEvaluacion(ev, ocultarEvaluador = false) {
             const agInfo = obtenerDatosAgenteDeEvaluacion(ev);
             const fCreacion = ev.fecha_creacion_inicio ? new Date(ev.fecha_creacion_inicio).toLocaleString() : new Date(ev.fecha_evaluacion).toLocaleString();
             const fInteraccion = ev.fecha_interaccion ? new Date(ev.fecha_interaccion).toLocaleString() : 'Pendiente';
@@ -4911,10 +4918,14 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
                     </div>`).join('')
                 : `<p class="text-xs text-slate-400 italic">Sin criterios guardados.</p>`;
 
+            const bloqueEvaluador = ocultarEvaluador
+                ? ''
+                : `<div><span class="text-slate-400 block">Evaluador QA:</span><strong class="text-slate-900">${ev.qa?.nombre_completo || perfilActual.nombre_completo}</strong></div>`;
+
             return `
                 <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-slate-50 p-3.5 rounded-xl text-xs border border-slate-200">
                     <div><span class="text-slate-400 block">Colaborador Evaluado:</span><strong class="text-slate-900">${agInfo.nombre}</strong></div>
-                    <div><span class="text-slate-400 block">Evaluador QA:</span><strong class="text-slate-900">${ev.qa?.nombre_completo || perfilActual.nombre_completo}</strong></div>
+                    ${bloqueEvaluador}
                     <div><span class="text-slate-400 block">ID Interacción:</span><strong class="font-mono text-slate-900">${ev.id_interaccion_audio || 'N/A'}</strong></div>
                     <div><span class="text-slate-400 block">Fecha de Creación:</span><strong class="text-blue-800">${fCreacion}</strong></div>
                     <div><span class="text-slate-400 block">Fecha Interacción:</span><strong class="text-slate-800">${fInteraccion}</strong></div>
@@ -4929,31 +4940,31 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             `;
         }
 
-        function abrirPopUpSoloLectura(ev) {
-    const modalDetalleEl = document.getElementById('modal-detalle');
-    if (modalDetalleEl && modalDetalleEl.parentElement !== document.body) {
-        document.body.appendChild(modalDetalleEl);
-    }
-    evaluacionVistaPopUpActual = ev;
-    document.getElementById('box-enviar-correo-ficha').classList.add('hidden');
-    document.getElementById('input-correo-destino-ficha').value = '';
+        function abrirPopUpSoloLectura(ev, ocultarEvaluador = false) {
+            const modalDetalleEl = document.getElementById('modal-detalle');
+            if (modalDetalleEl && modalDetalleEl.parentElement !== document.body) {
+                document.body.appendChild(modalDetalleEl);
+            }
+            evaluacionVistaPopUpActual = ev;
+            document.getElementById('box-enviar-correo-ficha').classList.add('hidden');
+            document.getElementById('input-correo-destino-ficha').value = '';
 
-    document.getElementById('modal-titulo').textContent = `Evaluación #${ev.numero_evaluacion} (${ev.canal}) · Nota: ${Number(ev.calificacion_final).toFixed(1)}%`;
-    document.getElementById('modal-subtitulo').textContent = `Queue: ${ev.canal} (${ev.subtipo_evaluacion || 'Estándar'})`;
+            document.getElementById('modal-titulo').textContent = `Evaluación #${ev.numero_evaluacion} (${ev.canal}) · Nota: ${Number(ev.calificacion_final).toFixed(1)}%`;
+            document.getElementById('modal-subtitulo').textContent = `Queue: ${ev.canal} (${ev.subtipo_evaluacion || 'Estándar'})`;
 
-    const badge = document.getElementById('modal-estado-badge');
-    if (ev.estado === 'finalizada') {
-        badge.textContent = 'Guardado Final';
-        badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800';
-    } else if (ev.estado === 'borrador') {
-        badge.textContent = 'Borrador';
-        badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-800';
-    } else {
-        badge.textContent = 'Iniciada';
-        badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-rose-100 text-rose-800';
-    }
+            const badge = document.getElementById('modal-estado-badge');
+            if (ev.estado === 'finalizada') {
+                badge.textContent = 'Guardado Final';
+                badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800';
+            } else if (ev.estado === 'borrador') {
+                badge.textContent = 'Borrador';
+                badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-800';
+            } else {
+                badge.textContent = 'Iniciada';
+                badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-rose-100 text-rose-800';
+            }
 
-    document.getElementById('modal-contenido').innerHTML = construirHtmlFichaEvaluacion(ev);
+            document.getElementById('modal-contenido').innerHTML = construirHtmlFichaEvaluacion(ev, ocultarEvaluador);
 
     const puedeEditarDesdePopup = puedeModificarEvaluacionSeleccionada(ev);
     const footer = document.getElementById('modal-footer');
