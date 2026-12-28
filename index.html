@@ -3813,10 +3813,9 @@ renderizarListaMisCalibraciones = function () {
             const miNombre = perfilActual.nombre_completo || '';
 
             const evalsFinalizadas = evaluacionesCache.filter(ev => ev.estado === 'finalizada');
-
             // ---------------------------------------------------------
             // CASO 1: ROL QA -> Ve únicamente sus AUDITORÍAS finalizadas
-            //         donde su nombre esté en "Agente a Evaluar (Roster) *"
+            //         y el conteo de sus disputas con "Error de analista"
             // ---------------------------------------------------------
             if (esRolQA()) {
                 const misAuditorias = evalsFinalizadas.filter(ev => {
@@ -3826,12 +3825,16 @@ renderizarListaMisCalibraciones = function () {
                         (perfilActual.codigo_empleado && agInfo.codigo === perfilActual.codigo_empleado);
                 });
 
+                const erroresAnalistaQA = evaluacionesCache.filter(ev =>
+                    ev.qa_id === perfilActual.id &&
+                    ev.disputa_estado === 'Retornada' &&
+                    ev.disputa_tipo_retorno === 'Error de analista'
+                ).length;
+
                 const calProm = misAuditorias.length
                     ? (misAuditorias.reduce((s, x) => s + Number(x.calificacion_final || 0), 0) / misAuditorias.length)
                     : 0;
                 const fallas = misAuditorias.filter(ev => Boolean(ev.falla_critica)).length;
-                const confirmadas = misAuditorias.filter(ev => Boolean(ev.revisado_por_agente)).length;
-                const tasaConf = misAuditorias.length ? (confirmadas / misAuditorias.length) * 100 : 0;
 
                 document.getElementById('titulo-dashboard-dinamico').textContent = 'Mis Auditorías QA Finalizadas (Base 100)';
                 document.getElementById('meta-dash-nombre').textContent = miNombre;
@@ -3845,11 +3848,11 @@ renderizarListaMisCalibraciones = function () {
                 document.getElementById('kpi-val-2').textContent = `${calProm.toFixed(1)}%`;
                 document.getElementById('kpi-label-3').textContent = 'Fallas Críticas (Auto-Fail)';
                 document.getElementById('kpi-val-3').textContent = fallas;
-                document.getElementById('kpi-label-4').textContent = 'Tasa de Confirmación';
-                document.getElementById('kpi-val-4').textContent = `${tasaConf.toFixed(0)}%`;
+                document.getElementById('kpi-label-4').textContent = 'Errores de Analista (Disputas)';
+                document.getElementById('kpi-val-4').textContent = erroresAnalistaQA;
 
                 document.getElementById('titulo-tabla-dashboard').textContent = 'Mis Auditorías Finalizadas';
-                                document.getElementById('thead-dashboard-dinamico').innerHTML = `
+                document.getElementById('thead-dashboard-dinamico').innerHTML = `
                     <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
                         <th class="py-3 px-4">ID Eval</th>
                         <th class="py-3 px-4">QA Auditado</th>
@@ -3883,6 +3886,7 @@ renderizarListaMisCalibraciones = function () {
 
             // ---------------------------------------------------------
             // CASO 2: SUPERVISOR DE QA -> Ve el porcentaje de sus QA
+            //         y el conteo de disputas con "Error de analista"
             // ---------------------------------------------------------
             if (esRolSupervisorQA() || (modo === 'qa' && esRolAdminOManager())) {
                 const auditoriasFinalizadas = evalsFinalizadas.filter(ev => esEvaluacionDeAuditoria(ev));
@@ -3918,6 +3922,15 @@ renderizarListaMisCalibraciones = function () {
                     })
                     : registrosQA;
 
+                const erroresAnalistaEquipo = evaluacionesCache.filter(ev => {
+                    if (ev.disputa_estado !== 'Retornada' || ev.disputa_tipo_retorno !== 'Error de analista') return false;
+                    if (filtroIndiv !== 'ALL') return ev.qa_id === filtroIndiv;
+                    const qaObj = usuariosCache.find(u => u.id === ev.qa_id);
+                    if (esRolSupervisorQA()) return qaObj && qaObj.supervisor_id === perfilActual.id;
+                    if (r === 'Manager') return qaObj && qaObj.manager_id === perfilActual.id;
+                    return true;
+                }).length;
+
                 const promQA = filtrados.length
                     ? (filtrados.reduce((s, x) => s + x.puntaje, 0) / filtrados.length)
                     : 0;
@@ -3936,11 +3949,11 @@ renderizarListaMisCalibraciones = function () {
                 document.getElementById('kpi-val-2').textContent = `${promQA.toFixed(1)}%`;
                 document.getElementById('kpi-label-3').textContent = 'Fallas Críticas (Auto-Fail)';
                 document.getElementById('kpi-val-3').textContent = fallasQA;
-                document.getElementById('kpi-label-4').textContent = 'QA Evaluados';
-                document.getElementById('kpi-val-4').textContent = qasUnicos;
+                document.getElementById('kpi-label-4').textContent = 'Errores de Analista (Disputas)';
+                document.getElementById('kpi-val-4').textContent = erroresAnalistaEquipo;
 
                 document.getElementById('titulo-tabla-dashboard').textContent = 'Detalle de Auditorías Finalizadas de su Equipo QA';
-                                document.getElementById('thead-dashboard-dinamico').innerHTML = `
+                document.getElementById('thead-dashboard-dinamico').innerHTML = `
                     <tr class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
                         <th class="py-3 px-4">ID Eval</th>
                         <th class="py-3 px-4">Analista QA</th>
@@ -5358,9 +5371,60 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
                 evaluacionesCache[idx] = { ...evaluacionesCache[idx], ...evalActualizada };
             }
 
+            // Enviar correo al QA creador si la disputa fue retornada como "Error de analista"
+            let avisoCorreoExtra = '';
+            if (decision === 'Retornada' && tipoRetorno === 'Error de analista') {
+                const creadorQA = usuariosCache.find(u => u.id === evaluacionVistaPopUpActual.qa_id);
+                let correoDestinoQA = creadorQA?.correo || null;
+                let nombreDestinoQA = creadorQA?.nombre_completo || evaluacionVistaPopUpActual.qa?.nombre_completo || 'Analista QA';
+
+                if (!correoDestinoQA && evaluacionVistaPopUpActual.qa_id) {
+                    const { data: qaDB } = await sb
+                        .from('usuarios')
+                        .select('correo, nombre_completo')
+                        .eq('id', evaluacionVistaPopUpActual.qa_id)
+                        .maybeSingle();
+                    if (qaDB?.correo) {
+                        correoDestinoQA = qaDB.correo;
+                        nombreDestinoQA = qaDB.nombre_completo || nombreDestinoQA;
+                    }
+                }
+
+                if (correoDestinoQA && AUDIT_DELETE_WEBHOOK_URL && AUDIT_DELETE_WEBHOOK_URL.startsWith('http')) {
+                    const mensajeErrorAnalista = 'Notamos que la disputa regresó marcada como error de analista. ¿Podrías brindarnos un poco más de contexto sobre lo ocurrido o los criterios que llevaron a modificar la resolución? Contar con esta información es indispensable para nuestro registro y próximos pasos. Agradezco de antemano tu apoyo y pronta respuesta. Atentamente,';
+                    const payloadCorreo = {
+                        tipo_envio: 'notificacion_error_analista',
+                        correo_destino: correoDestinoQA,
+                        nombre_qa: nombreDestinoQA,
+                        numero_evaluacion: evaluacionVistaPopUpActual.numero_evaluacion,
+                        canal: evaluacionVistaPopUpActual.canal,
+                        disputa_estado: decision,
+                        disputa_tipo_retorno: tipoRetorno,
+                        respuesta_disputa: textoRespuesta,
+                        mensaje_cuerpo: `${mensajeErrorAnalista}\n\n${perfilActual.nombre_completo}\n\n--- Respuesta de la disputa (Evaluación #${evaluacionVistaPopUpActual.numero_evaluacion}) ---\n${textoRespuesta}`,
+                        respondida_por: `${perfilActual.nombre_completo} (${perfilActual.correo || ''})`
+                    };
+
+                    try {
+                        await fetch(AUDIT_DELETE_WEBHOOK_URL, {
+                            method: 'POST',
+                            mode: 'no-cors',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payloadCorreo)
+                        });
+                        avisoCorreoExtra = `\nSe envió la notificación por correo a ${correoDestinoQA}.`;
+                    } catch (e) {
+                        avisoCorreoExtra = `\n(Nota: no se pudo confirmar el envío del correo a ${correoDestinoQA}).`;
+                    }
+                }
+            }
+
+            // Refrescar métricas en "Mis Métricas y Evaluaciones"
+            renderizarDashboardDinamico();
+
             cargarEstadoYUIEnModalDisputa(evaluacionVistaPopUpActual);
             const detalleEstado = decision === 'Retornada' ? `Retornada (${tipoRetorno})` : 'Denegada';
-            alert(`Respuesta guardada correctamente. Estado actual: ${detalleEstado}.`);
+            alert(`Respuesta guardada correctamente. Estado actual: ${detalleEstado}.${avisoCorreoExtra}`);
         }
 
         function editarDesdePopUpActual() {
