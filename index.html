@@ -1120,6 +1120,104 @@
                     </button>
                 </div>
             </div>
+            <!-- SECCIÓN DE DISPUTA EN POP-UP DE EVALUACIÓN -->
+            <div id="box-disputa-evaluacion" class="hidden mt-4 bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <div class="flex items-center gap-2">
+                        <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                            <i data-lucide="scale" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-bold text-slate-900">Disputa de Evaluación</h4>
+                            <p class="text-[11px] text-slate-500">Gestiona la apelación y respuesta oficial de esta evaluación.</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="toggleSeccionDisputa(false)" class="text-xs text-slate-500 hover:text-slate-800 font-semibold flex items-center gap-1">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i> Ocultar
+                    </button>
+                </div>
+
+                <!-- CAJA 1: DISPUTADOR -->
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="disputa-texto-disputador" class="block text-xs font-bold text-slate-800 uppercase tracking-wider">
+                            1. Argumento del Disputador (Sin límite de escritura)
+                        </label>
+                        <span id="disputa-meta-envio" class="text-[11px] text-slate-400"></span>
+                    </div>
+                    <textarea id="disputa-texto-disputador" rows="3" oninput="autoExpandirTextarea(this)"
+                        placeholder="Escribe aquí el motivo y sustento detallado de la disputa..."
+                        class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm resize-none overflow-hidden focus:ring-2 focus:ring-amber-500 outline-none"></textarea>
+                    <div class="flex justify-end">
+                        <button type="button" id="btn-enviar-disputa" onclick="enviarDisputaEvaluacion()"
+                            class="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-lg text-xs shadow-sm transition flex items-center gap-1.5">
+                            <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar disputa
+                        </button>
+                    </div>
+                </div>
+
+                <!-- CAJA 2: RESPUESTA (EXCLUSIVA PARA USUARIOS AUTORIZADOS) -->
+                <div id="bloque-respuesta-disputa" class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3.5 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="disputa-texto-respuesta" class="block text-xs font-bold text-indigo-950 uppercase tracking-wider">
+                            2. Respuesta a la Disputa (Solo usuarios autorizados · Sin límite)
+                        </label>
+                        <span id="disputa-meta-respuesta" class="text-[11px] text-indigo-700/70"></span>
+                    </div>
+
+                    <textarea id="disputa-texto-respuesta" rows="3" oninput="autoExpandirTextarea(this)"
+                        placeholder="Escribe la resolución oficial y justificación de la respuesta..."
+                        class="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white text-sm resize-none overflow-hidden focus:ring-2 focus:ring-indigo-600 outline-none"></textarea>
+
+                    <!-- CONTROLES DE DECISIÓN PARA QUIEN RESPONDE -->
+                    <div id="controles-decision-disputa" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                            <label for="disputa-select-decision" class="block text-[11px] font-bold text-indigo-950 mb-1">
+                                Resultado de la disputa *
+                            </label>
+                            <select id="disputa-select-decision" onchange="actualizarSelectorTipoRetornoDisputa()"
+                                class="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-600">
+                                <option value="Retornada">Retornada (Puntos devueltos)</option>
+                                <option value="Denegada">Denegada (Se sostiene el puntaje sin cambios)</option>
+                            </select>
+                        </div>
+                        <div id="box-disputa-tipo-retorno">
+                            <label for="disputa-select-tipo-retorno" class="block text-[11px] font-bold text-indigo-950 mb-1">
+                                Tipo de retorno *
+                            </label>
+                            <select id="disputa-select-tipo-retorno"
+                                class="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-600">
+                                <option value="Juicio">Juicio</option>
+                                <option value="Error de analista">Error de analista</option>
+                                <option value="Sin control">Sin control</option>
+                                <option value="Curva de aprendizaje">Curva de aprendizaje</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="aviso-solo-lectura-respuesta" class="hidden text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded-lg px-3 py-2">
+                        Solo usuarios autorizados (Supervisor QA, Manager, Cliente o Administrador) pueden responder y resolver disputas.
+                    </div>
+
+                    <div class="flex justify-end">
+                        <button type="button" id="btn-responder-disputa" onclick="responderDisputaEvaluacion()"
+                            class="bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-4 py-2 rounded-lg text-xs shadow-sm transition flex items-center gap-1.5">
+                            <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Responder disputa
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ESTADO INFERIOR -->
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-4 py-3">
+                    <span class="text-xs font-bold text-slate-600 uppercase tracking-wider">Estado de la disputa:</span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span id="disputa-estado-badge" class="text-xs font-extrabold px-3 py-1 rounded-full bg-slate-200 text-slate-700">
+                            Sin disputa
+                        </span>
+                        <span id="disputa-tipo-retorno-badge" class="hidden text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200"></span>
+                    </div>
+                </div>
+            </div>
 
             <div id="modal-footer" class="mt-5 pt-4 border-t border-slate-200 flex flex-wrap justify-between items-center gap-2"></div>
         </div>
@@ -4940,7 +5038,7 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             `;
         }
 
-        function abrirPopUpSoloLectura(ev, ocultarEvaluador = false) {
+                function abrirPopUpSoloLectura(ev, ocultarEvaluador = false) {
             const modalDetalleEl = document.getElementById('modal-detalle');
             if (modalDetalleEl && modalDetalleEl.parentElement !== document.body) {
                 document.body.appendChild(modalDetalleEl);
@@ -4948,6 +5046,10 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             evaluacionVistaPopUpActual = ev;
             document.getElementById('box-enviar-correo-ficha').classList.add('hidden');
             document.getElementById('input-correo-destino-ficha').value = '';
+
+            // Ocultar la caja de disputa al abrir, pero cargar sus datos
+            document.getElementById('box-disputa-evaluacion')?.classList.add('hidden');
+            cargarEstadoYUIEnModalDisputa(ev);
 
             document.getElementById('modal-titulo').textContent = `Evaluación #${ev.numero_evaluacion} (${ev.canal}) · Nota: ${Number(ev.calificacion_final).toFixed(1)}%`;
             document.getElementById('modal-subtitulo').textContent = `Queue: ${ev.canal} (${ev.subtipo_evaluacion || 'Estándar'})`;
@@ -4966,32 +5068,260 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
 
             document.getElementById('modal-contenido').innerHTML = construirHtmlFichaEvaluacion(ev, ocultarEvaluador);
 
-    const puedeEditarDesdePopup = puedeModificarEvaluacionSeleccionada(ev);
-    const footer = document.getElementById('modal-footer');
-    footer.innerHTML = `
-        <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="mostrarCajaCorreoFicha()" class="px-4 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold text-xs flex items-center gap-1.5">
-                <i data-lucide="mail" class="w-4 h-4"></i> Enviar por Correo Electrónico
-            </button>
-            ${puedeEditarDesdePopup ? `
-                <button type="button" onclick="editarDesdePopUpActual()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition">
-                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar Evaluación
-                </button>
-            ` : ''}
-        </div>
-        <div class="flex items-center gap-2">
-            ${(ev.agente_id === perfilActual.id && !ev.revisado_por_agente && ev.estado === 'finalizada')
-                ? `<button type="button" onclick="marcarRevisado('${ev.id}')" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">Confirmar Revisión</button>`
-                : ''}
-            <button type="button" onclick="cerrarModal()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs">Cerrar</button>
-        </div>
-    `;
+            const puedeEditarDesdePopup = puedeModificarEvaluacionSeleccionada(ev);
+            const footer = document.getElementById('modal-footer');
+            footer.innerHTML = `
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="toggleSeccionDisputa()" class="px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs flex items-center gap-1.5 transition">
+                        <i data-lucide="scale" class="w-4 h-4"></i> Disputa
+                    </button>
+                    <button type="button" onclick="mostrarCajaCorreoFicha()" class="px-4 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold text-xs flex items-center gap-1.5">
+                        <i data-lucide="mail" class="w-4 h-4"></i> Enviar por Correo Electrónico
+                    </button>
+                    ${puedeEditarDesdePopup ? `
+                        <button type="button" onclick="editarDesdePopUpActual()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition">
+                            <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar Evaluación
+                        </button>
+                    ` : ''}
+                </div>
+                <div class="flex items-center gap-2">
+                    ${(ev.agente_id === perfilActual.id && !ev.revisado_por_agente && ev.estado === 'finalizada')
+                        ? `<button type="button" onclick="marcarRevisado('${ev.id}')" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">Confirmar Revisión</button>`
+                        : ''}
+                    <button type="button" onclick="cerrarModal()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs">Cerrar</button>
+                </div>
+            `;
 
-    document.getElementById('modal-detalle').classList.remove('hidden');
-    iniciarOContinuarCronometro(tabActualId, `Vista Previa Eval #${ev.numero_evaluacion}`);
-    iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
-    if (window.lucide) lucide.createIcons();
-}
+            document.getElementById('modal-detalle').classList.remove('hidden');
+            iniciarOContinuarCronometro(tabActualId, `Vista Previa Eval #${ev.numero_evaluacion}`);
+            iniciarRastreoAuditoriaEvaluacion(ev, 'vista_previa');
+            if (window.lucide) lucide.createIcons();
+        }
+        // =========================================================================
+        // MÓDULO DE DISPUTAS DE EVALUACIÓN (EN TODOS LOS POP-UPS)
+        // =========================================================================
+        const ROLES_AUTORIZADOS_RESPONDER_DISPUTA = [
+            'Administrador',
+            'Admin',
+            'Manager',
+            'Supervisor QA',
+            'Cliente'
+        ];
+
+        function puedeResponderDisputa() {
+            if (!perfilActual || !perfilActual.rol) return false;
+            return ROLES_AUTORIZADOS_RESPONDER_DISPUTA.includes(perfilActual.rol);
+        }
+
+        function toggleSeccionDisputa(forzarEstado = null) {
+            const box = document.getElementById('box-disputa-evaluacion');
+            if (!box) return;
+            const mostrar = forzarEstado !== null ? forzarEstado : box.classList.contains('hidden');
+            box.classList.toggle('hidden', !mostrar);
+            if (mostrar && evaluacionVistaPopUpActual) {
+                cargarEstadoYUIEnModalDisputa(evaluacionVistaPopUpActual);
+                box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function actualizarSelectorTipoRetornoDisputa() {
+            const selDecision = document.getElementById('disputa-select-decision');
+            const boxRetorno = document.getElementById('box-disputa-tipo-retorno');
+            if (!selDecision || !boxRetorno) return;
+            boxRetorno.classList.toggle('hidden', selDecision.value !== 'Retornada');
+        }
+
+        function cargarEstadoYUIEnModalDisputa(ev) {
+            if (!ev) return;
+
+            const txDisputador = document.getElementById('disputa-texto-disputador');
+            const btnEnviar = document.getElementById('btn-enviar-disputa');
+            const metaEnvio = document.getElementById('disputa-meta-envio');
+
+            const txRespuesta = document.getElementById('disputa-texto-respuesta');
+            const selDecision = document.getElementById('disputa-select-decision');
+            const selTipoRetorno = document.getElementById('disputa-select-tipo-retorno');
+            const btnResponder = document.getElementById('btn-responder-disputa');
+            const metaRespuesta = document.getElementById('disputa-meta-respuesta');
+            const controlesDecision = document.getElementById('controles-decision-disputa');
+            const avisoSoloLectura = document.getElementById('aviso-solo-lectura-respuesta');
+
+            const badgeEstado = document.getElementById('disputa-estado-badge');
+            const badgeTipoRetorno = document.getElementById('disputa-tipo-retorno-badge');
+
+            const estado = ev.disputa_estado || null;
+            const autorizadoResponder = puedeResponderDisputa();
+
+            // 1. Cargar datos del disputador
+            txDisputador.value = ev.disputa_texto_disputador || '';
+            autoExpandirTextarea(txDisputador);
+            metaEnvio.textContent = ev.disputa_autor_nombre
+                ? `Enviada por: ${ev.disputa_autor_nombre} · ${ev.disputa_fecha_envio ? new Date(ev.disputa_fecha_envio).toLocaleString() : ''}`
+                : '';
+
+            // 2. Cargar datos de respuesta
+            txRespuesta.value = ev.disputa_texto_respuesta || '';
+            autoExpandirTextarea(txRespuesta);
+            metaRespuesta.textContent = ev.disputa_respondida_por_nombre
+                ? `Respondida por: ${ev.disputa_respondida_por_nombre} · ${ev.disputa_fecha_respuesta ? new Date(ev.disputa_fecha_respuesta).toLocaleString() : ''}`
+                : '';
+
+            if (estado === 'Denegada') {
+                selDecision.value = 'Denegada';
+            } else {
+                selDecision.value = 'Retornada';
+            }
+
+            if (ev.disputa_tipo_retorno) {
+                selTipoRetorno.value = ev.disputa_tipo_retorno;
+            }
+            actualizarSelectorTipoRetornoDisputa();
+
+            // 3. Permisos de edición en la caja de respuesta
+            txRespuesta.disabled = !autorizadoResponder;
+            selDecision.disabled = !autorizadoResponder;
+            selTipoRetorno.disabled = !autorizadoResponder;
+            btnResponder.classList.toggle('hidden', !autorizadoResponder);
+            controlesDecision.classList.toggle('hidden', !autorizadoResponder);
+            avisoSoloLectura.classList.toggle('hidden', autorizadoResponder);
+
+            // 4. Botón de enviar disputa
+            btnEnviar.textContent = estado ? 'Actualizar disputa' : 'Enviar disputa';
+            btnEnviar.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5"></i> ${estado ? 'Actualizar disputa' : 'Enviar disputa'}`;
+
+            // 5. Renderizar badge inferior de estado
+            badgeTipoRetorno.classList.add('hidden');
+            badgeTipoRetorno.textContent = '';
+
+            if (estado === 'Pendiente') {
+                badgeEstado.textContent = 'Pendiente';
+                badgeEstado.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300';
+            } else if (estado === 'Retornada') {
+                badgeEstado.textContent = 'Retornada';
+                badgeEstado.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300';
+                if (ev.disputa_tipo_retorno) {
+                    badgeTipoRetorno.textContent = `Tipo: ${ev.disputa_tipo_retorno}`;
+                    badgeTipoRetorno.classList.remove('hidden');
+                }
+            } else if (estado === 'Denegada') {
+                badgeEstado.textContent = 'Denegada';
+                badgeEstado.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-red-100 text-red-800 border border-red-300';
+            } else {
+                badgeEstado.textContent = 'Sin disputa';
+                badgeEstado.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-slate-200 text-slate-700';
+            }
+
+            if (window.lucide) lucide.createIcons();
+        }
+
+        async function enviarDisputaEvaluacion() {
+            if (!evaluacionVistaPopUpActual || !perfilActual) return;
+
+            const texto = document.getElementById('disputa-texto-disputador').value.trim();
+            if (!texto) {
+                alert('Por favor escribe el argumento de la disputa antes de enviarla.');
+                document.getElementById('disputa-texto-disputador').focus();
+                return;
+            }
+
+            const btn = document.getElementById('btn-enviar-disputa');
+            btn.disabled = true;
+            btn.textContent = 'Enviando...';
+
+            const ahoraIso = new Date().toISOString();
+            const payload = {
+                disputa_estado: 'Pendiente',
+                disputa_texto_disputador: texto,
+                disputa_autor_id: perfilActual.id,
+                disputa_autor_nombre: perfilActual.nombre_completo,
+                disputa_fecha_envio: ahoraIso
+            };
+
+            const { data: evalActualizada, error } = await sb
+                .from('evaluaciones')
+                .update(payload)
+                .eq('id', evaluacionVistaPopUpActual.id)
+                .select()
+                .single();
+
+            btn.disabled = false;
+
+            if (error) {
+                alert('Error al enviar la disputa: ' + error.message);
+                cargarEstadoYUIEnModalDisputa(evaluacionVistaPopUpActual);
+                return;
+            }
+
+            evaluacionVistaPopUpActual = { ...evaluacionVistaPopUpActual, ...evalActualizada };
+            const idx = evaluacionesCache.findIndex(item => item.id === evaluacionVistaPopUpActual.id);
+            if (idx !== -1) {
+                evaluacionesCache[idx] = { ...evaluacionesCache[idx], ...evalActualizada };
+            }
+
+            cargarEstadoYUIEnModalDisputa(evaluacionVistaPopUpActual);
+            alert('Disputa enviada correctamente. Estado actual: Pendiente.');
+        }
+
+        async function responderDisputaEvaluacion() {
+            if (!evaluacionVistaPopUpActual || !perfilActual) return;
+
+            if (!puedeResponderDisputa()) {
+                alert('Acceso denegado: No estás autorizado para responder disputas.');
+                return;
+            }
+
+            const textoRespuesta = document.getElementById('disputa-texto-respuesta').value.trim();
+            if (!textoRespuesta) {
+                alert('Por favor escribe la respuesta oficial a la disputa.');
+                document.getElementById('disputa-texto-respuesta').focus();
+                return;
+            }
+
+            const decision = document.getElementById('disputa-select-decision').value;
+            const tipoRetorno = decision === 'Retornada'
+                ? document.getElementById('disputa-select-tipo-retorno').value
+                : null;
+
+            const btn = document.getElementById('btn-responder-disputa');
+            btn.disabled = true;
+            btn.textContent = 'Guardando respuesta...';
+
+            const ahoraIso = new Date().toISOString();
+            const payload = {
+                disputa_estado: decision,
+                disputa_texto_respuesta: textoRespuesta,
+                disputa_tipo_retorno: tipoRetorno,
+                disputa_respondida_por_id: perfilActual.id,
+                disputa_respondida_por_nombre: perfilActual.nombre_completo,
+                disputa_fecha_respuesta: ahoraIso
+            };
+
+            const { data: evalActualizada, error } = await sb
+                .from('evaluaciones')
+                .update(payload)
+                .eq('id', evaluacionVistaPopUpActual.id)
+                .select()
+                .single();
+
+            btn.disabled = false;
+
+            if (error) {
+                alert('Error al responder la disputa: ' + error.message);
+                cargarEstadoYUIEnModalDisputa(evaluacionVistaPopUpActual);
+                return;
+            }
+
+            evaluacionVistaPopUpActual = { ...evaluacionVistaPopUpActual, ...evalActualizada };
+            const idx = evaluacionesCache.findIndex(item => item.id === evaluacionVistaPopUpActual.id);
+            if (idx !== -1) {
+                evaluacionesCache[idx] = { ...evaluacionesCache[idx], ...evalActualizada };
+            }
+
+            cargarEstadoYUIEnModalDisputa(evaluacionVistaPopUpActual);
+            const detalleEstado = decision === 'Retornada' ? `Retornada (${tipoRetorno})` : 'Denegada';
+            alert(`Respuesta guardada correctamente. Estado actual: ${detalleEstado}.`);
+        }
 
         function editarDesdePopUpActual() {
             if (!evaluacionVistaPopUpActual) return;
