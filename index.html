@@ -1195,9 +1195,10 @@
                         </div>
                     </div>
 
-                    <div id="aviso-solo-lectura-respuesta" class="hidden text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded-lg px-3 py-2">
-                        Solo usuarios autorizados (Supervisor QA, Manager, Cliente o Administrador) pueden responder y resolver disputas.
+		    <div id="aviso-solo-lectura-respuesta" class="hidden text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded-lg px-3 py-2">
+                        Solo usuarios con el rol o skill <strong>Disputador</strong> pueden responder y resolver disputas.
                     </div>
+
 
                     <div class="flex justify-end">
                         <button type="button" id="btn-responder-disputa" onclick="responderDisputaEvaluacion()"
@@ -1358,6 +1359,7 @@
                             <option value="Manager">Manager</option>
                             <option value="Cliente">Cliente</option>
                             <option value="Administrador">Administrador</option>
+                            <option value="Disputador">Disputador (Responder Disputas)</option>
                         </select>
                     </div>
                     <div>
@@ -5100,17 +5102,29 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
         // =========================================================================
         // MÓDULO DE DISPUTAS DE EVALUACIÓN (EN TODOS LOS POP-UPS)
         // =========================================================================
-        const ROLES_AUTORIZADOS_RESPONDER_DISPUTA = [
-            'Administrador',
-            'Admin',
-            'Manager',
+        const ROLES_AUTORIZADOS_ENVIAR_DISPUTA = [
+            'Supervisor',
             'Supervisor QA',
+            'Team Lead',
+            'Team_Lead',
+            'Manager',
             'Cliente'
         ];
 
-        function puedeResponderDisputa() {
+        function puedeEnviarDisputa() {
             if (!perfilActual || !perfilActual.rol) return false;
-            return ROLES_AUTORIZADOS_RESPONDER_DISPUTA.includes(perfilActual.rol);
+            return ROLES_AUTORIZADOS_ENVIAR_DISPUTA.includes(perfilActual.rol);
+        }
+
+        function puedeResponderDisputa() {
+            if (!perfilActual) return false;
+            const rolActual = (perfilActual.rol || '').trim().toLowerCase();
+            if (rolActual === 'disputador') return true;
+
+            const skillsOQueues = Array.isArray(perfilActual.queues_autorizadas)
+                ? perfilActual.queues_autorizadas
+                : [];
+            return skillsOQueues.some(item => String(item).trim().toLowerCase() === 'disputador');
         }
 
         function toggleSeccionDisputa(forzarEstado = null) {
@@ -5151,6 +5165,7 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             const badgeTipoRetorno = document.getElementById('disputa-tipo-retorno-badge');
 
             const estado = ev.disputa_estado || null;
+            const autorizadoEnviar = puedeEnviarDisputa();
             const autorizadoResponder = puedeResponderDisputa();
 
             // 1. Cargar datos del disputador
@@ -5159,6 +5174,10 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             metaEnvio.textContent = ev.disputa_autor_nombre
                 ? `Enviada por: ${ev.disputa_autor_nombre} · ${ev.disputa_fecha_envio ? new Date(ev.disputa_fecha_envio).toLocaleString() : ''}`
                 : '';
+
+            // Permisos de edición en la caja de envío de disputa
+            txDisputador.disabled = !autorizadoEnviar;
+            btnEnviar.classList.toggle('hidden', !autorizadoEnviar);
 
             // 2. Cargar datos de respuesta
             txRespuesta.value = ev.disputa_texto_respuesta || '';
@@ -5187,7 +5206,6 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             avisoSoloLectura.classList.toggle('hidden', autorizadoResponder);
 
             // 4. Botón de enviar disputa
-            btnEnviar.textContent = estado ? 'Actualizar disputa' : 'Enviar disputa';
             btnEnviar.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5"></i> ${estado ? 'Actualizar disputa' : 'Enviar disputa'}`;
 
             // 5. Renderizar badge inferior de estado
@@ -5217,6 +5235,11 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
 
         async function enviarDisputaEvaluacion() {
             if (!evaluacionVistaPopUpActual || !perfilActual) return;
+
+            if (!puedeEnviarDisputa()) {
+                alert('Acceso denegado: Solo Supervisor, Supervisor QA, Team Lead, Manager y Cliente pueden enviar disputas.');
+                return;
+            }
 
             const texto = document.getElementById('disputa-texto-disputador').value.trim();
             if (!texto) {
@@ -5267,7 +5290,7 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
             if (!evaluacionVistaPopUpActual || !perfilActual) return;
 
             if (!puedeResponderDisputa()) {
-                alert('Acceso denegado: No estás autorizado para responder disputas.');
+                alert('Acceso denegado: Solo usuarios con el rol o skill "Disputador" pueden responder disputas.');
                 return;
             }
 
@@ -5764,12 +5787,21 @@ const esCalibGuardando = document.getElementById('eval-es-calibracion')?.checked
 
         function poblarCheckboxesQueuesModal() {
             const cont = document.getElementById('checkboxes-queues-usuario');
-            cont.innerHTML = QUEUES_EVALUACION.map(q => `
+            const checkboxesQueues = QUEUES_EVALUACION.map(q => `
                 <label class="inline-flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" value="${q.canal}" checked class="chk-queue-permiso rounded text-blue-600">
                     <span class="text-slate-700 font-medium">${q.canal}</span>
                 </label>
             `).join('');
+
+            const checkboxDisputador = `
+                <label class="inline-flex items-center gap-2 cursor-pointer col-span-2 pt-2 mt-1 border-t border-slate-200">
+                    <input type="checkbox" value="Disputador" class="chk-queue-permiso rounded text-indigo-600">
+                    <span class="text-indigo-800 font-bold">Skill: Disputador (Permite responder disputas)</span>
+                </label>
+            `;
+
+            cont.innerHTML = checkboxesQueues + checkboxDisputador;
         }
 
         function autoAsignarQueuesPorNivelRol() {
