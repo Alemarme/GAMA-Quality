@@ -3701,9 +3701,9 @@ renderizarListaMisCalibraciones = function () {
 
             const botones = [
                 { id: 'tab-mis-metricas', label: 'Mis Métricas y Evaluaciones', visible: true },
+                { id: 'tab-nueva-eval', label: '+ Nueva Evaluación', visible: puedeCrearEval },
                 { id: 'tab-calibracion', label: 'Calibración', visible: puedeCrearEval || esRolSupervisorOTL() },
                 { id: 'tab-ver-evaluaciones', label: 'Ver Evaluaciones', visible: true },
-                { id: 'tab-nueva-eval', label: '+ Nueva Evaluación', visible: puedeCrearEval },
                 { id: 'tab-admin', label: 'Administración (Skills y Usuarios)', visible: puedeAdmin },
                 { id: 'tab-tiempos', label: 'Control de Tiempos', visible: true }
             ];
