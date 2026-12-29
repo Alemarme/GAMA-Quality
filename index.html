@@ -1,5 +1,35 @@
 <!DOCTYPE html>
 <html lang="es" class="scroll-smooth">
+    <style id="gama-lob-theme-styles">
+        :root {
+            --lob-primary: #1d4ed8;
+            --lob-primary-dark: #1e3a8a;
+            --lob-accent: #3b82f6;
+            --lob-soft: #eff6ff;
+            --lob-border: #bfdbfe;
+        }
+        /* Aplicación global automática de la paleta de la LOB activa */
+        #app-view header {
+            background-color: var(--lob-primary-dark) !important;
+            border-bottom: 3px solid var(--lob-accent);
+            transition: background-color 0.35s ease, border-color 0.35s ease;
+        }
+        #user-role-badge,
+        #btn-busqueda-rapida-eval,
+        .nav-tab-btn.bg-blue-600 {
+            background-color: var(--lob-primary) !important;
+            border-color: var(--lob-primary) !important;
+            color: #ffffff !important;
+        }
+        #tab-mis-metricas > div:first-child {
+            background-color: var(--lob-primary-dark) !important;
+            transition: background-color 0.35s ease;
+        }
+        #box-lob-switcher {
+            border-color: var(--lob-accent) !important;
+        }
+    </style>
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -252,6 +282,14 @@
                         <span class="font-bold text-lg tracking-tight">GAMA Quality Hub</span>
                         <span id="user-role-badge" class="ml-2 text-xs bg-blue-600 px-2.5 py-0.5 rounded-full font-semibold uppercase"></span>
                     </div>
+                </div>
+                <!-- DROPDOWN DINÁMICO DE LOB (VISIBLE SEGÚN ROL Y SKILLS ASIGNADOS) -->
+                <div id="box-lob-switcher" class="hidden items-center gap-2 bg-slate-800/90 border border-slate-600 rounded-xl px-2.5 py-1 shadow-inner">
+                    <span id="lob-color-dot" class="w-3 h-3 rounded-full shrink-0 border border-white/40" style="background-color: var(--lob-accent);"></span>
+                    <label for="select-global-lob" class="text-[10px] font-bold uppercase tracking-wider text-slate-300 hidden sm:inline">LOB:</label>
+                    <select id="select-global-lob" onchange="cambiarLOBActiva(this.value)"
+                        class="bg-transparent text-white text-xs font-bold outline-none cursor-pointer pr-1">
+                    </select>
                 </div>
 
                 <!-- BUSCADOR RÁPIDO DE EVALUACIÓN POR NÚMERO (VISIBLE EN TODAS LAS PÁGINAS) -->
@@ -935,7 +973,7 @@
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
                         <h3 class="font-bold text-lg mb-4">Skills y Campañas</h3>
-                        <form id="skill-form" class="space-y-2 mb-4">
+                                                <form id="skill-form" class="space-y-2 mb-4">
                             <select id="new-skill-type" class="w-full px-3 py-2 border rounded-lg text-sm bg-white">
                                 <option value="SK-VOICE">SK-VOICE · Voice (Llamadas)</option>
                                 <option value="SK-CHAT">SK-CHAT · Chat en Vivo</option>
@@ -946,11 +984,13 @@
                                 <option value="SK-TIER2">SK-TIER2 · Tier 2 Especializado</option>
                             </select>
                             <input type="text" id="new-skill-name" required placeholder="Nombre de la Campaña" class="w-full px-3 py-2 border rounded-lg text-sm">
+                            <input type="text" id="new-skill-lob" required placeholder="Nombre de la LOB (Ej. Retail, Finanzas, Salud)" class="w-full px-3 py-2 border rounded-lg text-sm">
                             <div class="flex gap-2">
                                 <input type="text" id="new-skill-client" required placeholder="Cliente" class="flex-1 px-3 py-2 border rounded-lg text-sm">
                                 <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">Agregar</button>
                             </div>
                         </form>
+
                         <div id="admin-skills-list" class="divide-y divide-slate-200 max-h-96 overflow-y-auto"></div>
                     </div>
 
@@ -1398,6 +1438,11 @@
                 <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
                     <label class="block font-bold text-xs uppercase text-slate-700 mb-2">Queues Habilitadas (Según Nivel/Skill)</label>
                     <div id="checkboxes-queues-usuario" class="grid grid-cols-2 gap-2 text-xs"></div>
+                </div>
+                <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                    <label class="block font-bold text-xs uppercase text-slate-700 mb-1">Acceso a LOBs (Desde Skills)</label>
+                    <p class="text-[11px] text-slate-500 mb-2">Asigna una o varias LOBs. El dropdown superior solo se mostrará a usuarios con más de 1 LOB asignada (Managers, Supervisor QA y Admin ven todas por defecto).</p>
+                    <div id="checkboxes-lobs-usuario" class="grid grid-cols-2 gap-2 text-xs"></div>
                 </div>
 
                 <div class="flex items-center gap-4">
@@ -8435,6 +8480,200 @@ iniciarCalibracionDesdeConvocatoria = async function (convId) {
 
     await iniciarCalibracionDesdeQueue(infoQueue.canalBase, subtipoDestino);
 };
+        // =========================================================================
+        // SISTEMA GLOBAL DE LOBs (COLORES AUTOMÁTICOS, PERMISOS Y FILTRO DE DATA)
+        // =========================================================================
+        const PALETAS_COLOR_LOB_AUTO = [
+            { nombre: 'Azul Corporativo', primary: '#1d4ed8', dark: '#0f172a', accent: '#3b82f6', soft: '#eff6ff', border: '#bfdbfe' },
+            { nombre: 'Esmeralda', primary: '#047857', dark: '#064e3b', accent: '#10b981', soft: '#ecfdf5', border: '#a7f3d0' },
+            { nombre: 'Índigo Violeta', primary: '#6d28d9', dark: '#2e1065', accent: '#8b5cf6', soft: '#f5f3ff', border: '#ddd6fe' },
+            { nombre: 'Ámbar Cálido', primary: '#b45309', dark: '#451a03', accent: '#f59e0b', soft: '#fffbeb', border: '#fde68a' },
+            { nombre: 'Rosa Intenso', primary: '#be123c', dark: '#4c0519', accent: '#f43f5e', soft: '#fff1f2', border: '#fecdd3' },
+            { nombre: 'Cian Tecnológico', primary: '#0e7490', dark: '#083344', accent: '#06b6d4', soft: '#ecfeff', border: '#a5f3fc' },
+            { nombre: 'Fucsia', primary: '#a21caf', dark: '#4a044e', accent: '#d946ef', soft: '#fdf4ff', border: '#f5d0fe' },
+            { nombre: 'Naranja Vivo', primary: '#c2410c', dark: '#431407', accent: '#f97316', soft: '#fff7ed', border: '#fed7aa' }
+        ];
+
+        const ROLES_ACCESO_LOB_POR_DEFECTO = ['Manager', 'Supervisor QA', 'Administrador', 'Admin'];
+        let lobActivaGlobal = 'ALL';
+        let catalogoSkillsLOBCache = [];
+        let mapaColoresLOB = JSON.parse(localStorage.getItem('gama_mapa_colores_lob') || '{}');
+
+        function obtenerColorUnicoLOB(nombreLOB) {
+            if (!nombreLOB || nombreLOB === 'ALL') {
+                return PALETAS_COLOR_LOB_AUTO[0];
+            }
+            const clave = String(nombreLOB).trim().toLowerCase();
+            if (mapaColoresLOB[clave]) return mapaColoresLOB[clave];
+
+            const usados = Object.keys(mapaColoresLOB).length;
+            const paleta = PALETAS_COLOR_LOB_AUTO[usados % PALETAS_COLOR_LOB_AUTO.length];
+            mapaColoresLOB[clave] = paleta;
+            localStorage.setItem('gama_mapa_colores_lob', JSON.stringify(mapaColoresLOB));
+            return paleta;
+        }
+
+        function aplicarTemaColorLOB(nombreLOB) {
+            const p = obtenerColorUnicoLOB(nombreLOB);
+            const root = document.documentElement;
+            root.style.setProperty('--lob-primary', p.primary);
+            root.style.setProperty('--lob-primary-dark', p.dark);
+            root.style.setProperty('--lob-accent', p.accent);
+            root.style.setProperty('--lob-soft', p.soft);
+            root.style.setProperty('--lob-border', p.border);
+            const dot = document.getElementById('lob-color-dot');
+            if (dot) dot.style.backgroundColor = p.accent;
+        }
+
+        function obtenerTodasLasLOBsDisponibles() {
+            const setLOBs = new Set();
+            catalogoSkillsLOBCache.forEach(sk => {
+                if (sk.lob && String(sk.lob).trim()) setLOBs.add(String(sk.lob).trim());
+                else if (sk.cliente_asociado && String(sk.cliente_asociado).trim()) setLOBs.add(String(sk.cliente_asociado).trim());
+            });
+            return Array.from(setLOBs).sort((a, b) => a.localeCompare(b));
+        }
+
+        function obtenerLOBsAsignadasUsuario(usuarioObj) {
+            if (!usuarioObj) return [];
+            const todas = obtenerTodasLasLOBsDisponibles();
+            if (ROLES_ACCESO_LOB_POR_DEFECTO.includes(usuarioObj.rol)) {
+                return todas;
+            }
+            const rawAuth = Array.isArray(usuarioObj.queues_autorizadas) ? usuarioObj.queues_autorizadas : [];
+            return rawAuth
+                .filter(item => String(item).startsWith('LOB::'))
+                .map(item => String(item).replace('LOB::', '').trim());
+        }
+
+        function configurarDropdownLOBGlobal() {
+            const box = document.getElementById('box-lob-switcher');
+            const sel = document.getElementById('select-global-lob');
+            if (!box || !sel || !perfilActual) return;
+
+            const esAccesoPorDefecto = ROLES_ACCESO_LOB_POR_DEFECTO.includes(perfilActual.rol);
+            const lobsAsignadas = obtenerLOBsAsignadasUsuario(perfilActual);
+
+            // Regla: Solo Managers, Supervisor QA y Admin por defecto;
+            // los demás roles SOLO ven el dropdown si tienen MÁS DE UNA LOB asignada.
+            const mostrarDropdown = esAccesoPorDefecto || lobsAsignadas.length > 1;
+
+            if (!mostrarDropdown) {
+                box.classList.add('hidden');
+                box.classList.remove('flex');
+                lobActivaGlobal = lobsAsignadas.length === 1 ? lobsAsignadas[0] : 'ALL';
+                aplicarTemaColorLOB(lobActivaGlobal);
+                return;
+            }
+
+            box.classList.remove('hidden');
+            box.classList.add('flex');
+
+            sel.innerHTML = '';
+            if (esAccesoPorDefecto) {
+                sel.innerHTML += `<option value="ALL" class="text-slate-900 bg-white">Todas las LOBs</option>`;
+            }
+            lobsAsignadas.forEach(lob => {
+                obtenerColorUnicoLOB(lob);
+                sel.innerHTML += `<option value="${lob}" class="text-slate-900 bg-white">${lob}</option>`;
+            });
+
+            if (lobActivaGlobal !== 'ALL' && lobsAsignadas.includes(lobActivaGlobal)) {
+                sel.value = lobActivaGlobal;
+            } else {
+                lobActivaGlobal = esAccesoPorDefecto ? 'ALL' : lobsAsignadas[0];
+                sel.value = lobActivaGlobal;
+            }
+            aplicarTemaColorLOB(lobActivaGlobal);
+        }
+
+        function poblarCheckboxesLOBsModal(usuario = null) {
+            const cont = document.getElementById('checkboxes-lobs-usuario');
+            if (!cont) return;
+            const todas = obtenerTodasLasLOBsDisponibles();
+            if (todas.length === 0) {
+                cont.innerHTML = `<p class="text-[11px] text-slate-400 col-span-2 italic">Aún no hay LOBs creadas en Skills.</p>`;
+                return;
+            }
+            const asignadas = usuario && Array.isArray(usuario.queues_autorizadas)
+                ? usuario.queues_autorizadas.filter(x => String(x).startsWith('LOB::')).map(x => String(x).replace('LOB::', ''))
+                : [];
+
+            cont.innerHTML = todas.map(lob => {
+                const color = obtenerColorUnicoLOB(lob);
+                const checked = asignadas.includes(lob) ? 'checked' : '';
+                return `
+                    <label class="inline-flex items-center gap-2 cursor-pointer bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                        <input type="checkbox" value="LOB::${lob}" ${checked} class="chk-queue-permiso rounded text-blue-600">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${color.primary};"></span>
+                        <span class="text-slate-700 font-semibold truncate">${lob}</span>
+                    </label>`;
+            }).join('');
+        }
+
+        function evaluacionPerteneceALOBActiva(ev) {
+            if (!lobActivaGlobal || lobActivaGlobal === 'ALL') return true;
+            const lobTarget = lobActivaGlobal.trim().toLowerCase();
+
+            // Verificar por skill_id vinculado
+            if (ev.skill_id) {
+                const sk = catalogoSkillsLOBCache.find(s => String(s.id) === String(ev.skill_id));
+                if (sk) {
+                    const skLob = String(sk.lob || sk.cliente_asociado || '').trim().toLowerCase();
+                    if (skLob === lobTarget) return true;
+                }
+            }
+            // Verificar por texto en evidencia o campaña
+            const textoEv = `${ev.evidencia_url_o_texto || ''} ${ev.subtipo_evaluacion || ''}`.toLowerCase();
+            return textoEv.includes(lobTarget);
+        }
+
+        async function cambiarLOBActiva(nuevaLOB) {
+            lobActivaGlobal = nuevaLOB || 'ALL';
+            aplicarTemaColorLOB(lobActivaGlobal);
+            // Recarga y filtra el origen de datos del sistema (evaluaciones, dashboard, agentes, QA)
+            await cargarEvaluaciones();
+            if (typeof poblarSelectorAgentesRoster === 'function') {
+                await poblarSelectorAgentesRoster();
+            }
+        }
+
+        // Envolver funciones existentes para respetar la estructura original sin romper nada
+        const _cargarCatalogosOriginal = cargarCatalogos;
+        cargarCatalogos = async function () {
+            await _cargarCatalogosOriginal();
+            const { data: skills } = await sb.from('skills_campanas').select('*').order('nombre_skill');
+            catalogoSkillsLOBCache = (skills && skills.length > 0) ? skills : CAMPANAS_EJEMPLO_ROSTER;
+            obtenerTodasLasLOBsDisponibles().forEach(l => obtenerColorUnicoLOB(l));
+            configurarDropdownLOBGlobal();
+            poblarCheckboxesLOBsModal();
+        };
+
+        const _abrirModalUsuarioOriginal = abrirModalUsuario;
+        abrirModalUsuario = function (usuario = null) {
+            _abrirModalUsuarioOriginal(usuario);
+            poblarCheckboxesLOBsModal(usuario);
+        };
+
+        const _cargarEvaluacionesOriginal = cargarEvaluaciones;
+        cargarEvaluaciones = async function () {
+            const { data: evals, error } = await sb.from('evaluaciones')
+                .select('*, agente:usuarios!evaluaciones_agente_id_fkey(nombre_completo, site, codigo_empleado, supervisor_id), qa:usuarios!evaluaciones_qa_id_fkey(nombre_completo)')
+                .order('numero_evaluacion', { ascending: false });
+
+            if (error) {
+                console.error('Error cargando evaluaciones desde Supabase:', error.message);
+                return;
+            }
+            const todas = Array.isArray(evals) ? evals : [];
+            evaluacionesCache = todas.filter(ev => evaluacionPerteneceALOBActiva(ev));
+
+            actualizarPanelConteoNuevaEvaluacion();
+            renderizarListaMisCalibraciones();
+            renderizarTablaGlobal();
+            poblarSelectorIndividuosDashboard();
+            renderizarDashboardDinamico();
+        };
 </script>
 
     <div id="toast-autoguardado" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900/90 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-opacity duration-300 pointer-events-none">
